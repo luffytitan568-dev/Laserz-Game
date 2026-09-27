@@ -44,8 +44,21 @@ const MODES = {
   zone: { name: 'ZONE CONTROL', limit: 120, teams: true },
 };
 
+/* Version 2 — LONE WOLF: one player against waves of aimbot bots. */
+MODES.survival = { name: 'LONE WOLF', limit: 0, teams: true, solo: true };
+const SURV = {
+  PLAYER_HP: 100, BOT_HP: 150,
+  BODY_DMG: 25, HEAD_DMG: 50, HEAD_R: 7,        // head = the core of the operator (radius in px)
+  PLAYER_MAG: 8, PLAYER_FIRE_INT: 0.16, PLAYER_RELOAD: 2,
+  BOT_MAG: 3, BOT_FIRE_INT: 0.45, BOT_RELOAD: 4,
+  BOT_LOCK: 0.6,              // aimbot needs a clear line on you this long before it opens fire
+  BOT_HEAD_CHANCE: 0.2,       // share of aimbot shots that go for the head
+  WAVE_BREAK: 4, MAX_BOTS: 8,
+};
+const isSurvival = () => !!G.cfg && G.cfg.mode === 'survival';
+
 /* ---------------------------- input ---------------------------- */
-const Input = { keys: {}, mx: innerWidth / 2, my: innerHeight / 2, lmb: false, rmb: false, dash: false };
+const Input = { keys: {}, mx: innerWidth / 2, my: innerHeight / 2, lmb: false, rmb: false, dash: false, reload: false };
 
 /* ---------------------------- geometry ---------------------------- */
 function rayRect(ox, oy, dx, dy, r) {
@@ -171,7 +184,8 @@ function makePlayer(name, team, color, isBot, diff) {
   return {
     id: G.players.length, name, team, color, isBot, diff: DIFF[diff] || DIFF.veteran,
     x: 0, y: 0, vx: 0, vy: 0, r: CFG.PR, angle: 0,
-    hp: 100, overshield: 0, alive: false, respawnT: 0, spawnProt: 0,
+    hp: 100, maxHp: 100, overshield: 0, alive: false, respawnT: 0, spawnProt: 0,
+    ammo: 0, mag: 0, reloadT: 0, headshots: 0,
     heat: 0, overheated: false, fireCd: 0, charge: 0, charging: false, dashCd: 0, dashT: 0,
     power: { rapid: 0, rico: 0, haste: 0 }, lastHurt: -99, lastFired: -99, recoil: 0, hurtFlash: 0,
     input: { x: 0, y: 0 }, wantFire: false, wantCharge: false, wantDash: false,
@@ -182,6 +196,7 @@ function makePlayer(name, team, color, isBot, diff) {
 }
 
 function startMatch(cfg, attract) {
+  G.matchId = (G.matchId || 0) + 1;
   G.cfg = cfg; G.attract = !!attract;
   G.map = buildMap(cfg.map);
   G.walls = G.map.walls;
@@ -192,6 +207,7 @@ function startMatch(cfg, attract) {
   G.timeLeft = cfg.minutes * 60; G.slowmo = 0; G.hitmarker = 0; G.lastKillerOfHuman = null;
   const mode = MODES[cfg.mode];
   G.limit = mode.limit;
+  if (cfg.mode === 'survival') { startSurvival(cfg); return; }
   const names = BOT_NAMES.slice().sort(() => Math.random() - 0.5);
   const total = cfg.players;
   G.human = null;
@@ -211,6 +227,65 @@ function startMatch(cfg, attract) {
   G.emit('start');
 }
 
+function startSurvival(cfg) {
+  G.wave = 0; G.waveBreak = 1.5; G.botsLeft = 0; G.bestWave = 0;
+  const h = makePlayer(cfg.callsign, 0, TEAM_COLORS[0], false);
+  h.maxHp = SURV.PLAYER_HP; h.mag = SURV.PLAYER_MAG;
+  G.players.push(h); G.human = h;
+  spawnPlayer(h, true);
+  G.cam.follow = h; G.cam.x = h.x; G.cam.y = h.y;
+  G.state = 'countdown'; G.countdown = 3;
+  G.emit('start');
+}
+function survivalSpawnPoint() {
+  const h = G.human;
+  for (let tries = 0; tries < 200; tries++) {
+    const i = (Math.random() * Nav.cols) | 0, j = (Math.random() * Nav.rows) | 0;
+    if (Nav.blocked[j * Nav.cols + i]) continue;
+    const x = (i + 0.5) * Nav.CS, y = (j + 0.5) * Nav.CS;
+    const far = tries > 150 ? 500 : 900;
+    if (d2(x, y, h.x, h.y) < far * far) continue;
+    if (G.players.some(o => o.alive && d2(x, y, o.x, o.y) < 60 * 60)) continue;
+    return { x, y };
+  }
+  return pick(G.map.spawns[1]);
+}
+function startWave() {
+  G.wave++;
+  G.players = G.players.filter(p => p === G.human);
+  const n = Math.min(1 + G.wave, SURV.MAX_BOTS);
+  const names = BOT_NAMES.slice().sort(() => Math.random() - 0.5);
+  for (let i = 0; i < n; i++) {
+    const b = makePlayer(names[i % names.length], 1, TEAM_COLORS[1], true, 'insane');
+    b.id = G.players.length;
+    b.maxHp = SURV.BOT_HP; b.mag = SURV.BOT_MAG;
+    G.players.push(b);
+    spawnPlayer(b, true);
+    const pt = survivalSpawnPoint();
+    b.x = pt.x; b.y = pt.y; b.spawnProt = 1;
+    b.ai.lock = 0;
+    ring(b.x, b.y, b.color, 70, 0.6, 3); sparks(b.x, b.y, b.color, 16, 240);
+  }
+  G.botsLeft = n;
+  G.emit('wave', G.wave, n);
+}
+function updateSurvival(dt) {
+  if (G.state !== 'playing') return;
+  if (G.waveBreak > 0) {
+    G.waveBreak -= dt;
+    if (G.waveBreak <= 0) startWave();
+    return;
+  }
+  G.botsLeft = G.players.filter(p => p.isBot && p.alive).length;
+  if (G.botsLeft === 0 && G.human.alive) {
+    G.waveBreak = SURV.WAVE_BREAK;
+    const h = G.human;
+    h.hp = h.maxHp; h.ammo = h.mag; h.reloadT = 0;
+    ring(h.x, h.y, '#b6ff3b', 80, 0.6, 3);
+    G.emit('waveClear', G.wave);
+  }
+}
+
 function spawnPoints(p) {
   if (G.cfg.mode === 'ffa') return G.map.spawns[0].concat(G.map.spawns[1]);
   return G.map.spawns[p.team];
@@ -228,7 +303,7 @@ function spawnPlayer(p, initial) {
     if (score > bestScore) { bestScore = score; best = s; p.spawnKey = idx; }
   });
   p.x = best.x + rand(-6, 6); p.y = best.y + rand(-6, 6);
-  p.vx = p.vy = 0; p.hp = 100; p.overshield = 0; p.alive = true; p.spawnProt = initial ? 0 : CFG.SPAWN_PROT;
+  p.vx = p.vy = 0; p.hp = p.maxHp; p.ammo = p.mag; p.reloadT = 0; p.overshield = 0; p.alive = true; p.spawnProt = initial ? 0 : CFG.SPAWN_PROT;
   p.heat = 0; p.overheated = false; p.charge = 0; p.charging = false; p.dashCd = 0; p.dashT = 0;
   p.power = { rapid: 0, rico: 0, haste: 0 }; p.damagers.clear(); p.streak = 0;
   const cx = G.map.W / 2;
@@ -256,6 +331,8 @@ function audioFor(x, y) {
 }
 
 /* ---------------------------- lasers ---------------------------- */
+// a beam is a headshot when it passes through the operator's core
+function isHead(ox, oy, dx, dy, p) { return Math.abs((p.x - ox) * dy - (p.y - oy) * dx) <= SURV.HEAD_R; }
 function traceBeam(shooter, ox, oy, ang, pierce, rico) {
   let dx = Math.cos(ang), dy = Math.sin(ang);
   let remaining = CFG.BEAM_LEN, bounces = 0;
@@ -272,13 +349,13 @@ function traceBeam(shooter, ox, oy, ang, pierce, rico) {
       if (!p.alive || !isEnemy(shooter, p) || hitSet.has(p)) continue;
       const t = rayCircle(ox, oy, dx, dy, p.x, p.y, p.r + 1);
       if (t < 0 || t >= best) continue;
-      if (pierce) { hitSet.add(p); hits.push({ p, x: ox + dx * t, y: oy + dy * t, bounces }); }
+      if (pierce) { hitSet.add(p); hits.push({ p, x: ox + dx * t, y: oy + dy * t, bounces, head: isHead(ox, oy, dx, dy, p) }); }
       else if (t < nearestT) { nearestT = t; nearestP = p; }
     }
     if (nearestP) {
       const ex = ox + dx * nearestT, ey = oy + dy * nearestT;
       segs.push([ox, oy, ex, ey]);
-      hits.push({ p: nearestP, x: ex, y: ey, bounces });
+      hits.push({ p: nearestP, x: ex, y: ey, bounces, head: isHead(ox, oy, dx, dy, nearestP) });
       return { segs, hits, bouncePts, end: { x: ex, y: ey, hitPlayer: true } };
     }
     const ex = ox + dx * best, ey = oy + dy * best;
@@ -297,8 +374,8 @@ function traceBeam(shooter, ox, oy, ang, pierce, rico) {
   return { segs, hits, bouncePts, end: { x: last[2], y: last[3] } };
 }
 
-function fireBeam(p, charged, chargeAmt) {
-  const ang = p.angle;
+function fireBeam(p, charged, chargeAmt, angOverride) {
+  const ang = angOverride == null ? p.angle : angOverride;
   const res = traceBeam(p, p.x, p.y, ang, charged, p.power.rico > 0);
   const muzzle = p.r + 12;
   const s0 = res.segs[0];
@@ -316,11 +393,14 @@ function fireBeam(p, charged, chargeAmt) {
   else Sound.sfx.shoot(a.v * (p === G.cam.follow ? 1 : 0.55), a.pan, p === G.cam.follow ? 1 : 0.9 + (p.id % 5) * 0.04);
 
   if (res.hits.length) p.hitsLanded++;
-  const dmg = charged ? 35 + 65 * chargeAmt : CFG.DMG;
+  const surv = isSurvival();
   for (const h of res.hits) {
-    sparks(h.x, h.y, h.p.color, charged ? 18 : 9, 260, 0.4);
+    const head = surv && h.head;
+    const dmg = surv ? (head ? SURV.HEAD_DMG : SURV.BODY_DMG) : charged ? 35 + 65 * chargeAmt : CFG.DMG;
+    sparks(h.x, h.y, head ? '#ffe93d' : h.p.color, charged || head ? 18 : 9, 260, 0.4);
     sparks(h.x, h.y, '#ffffff', 4, 180, 0.2);
-    damage(h.p, dmg, p, { charged, bounces: h.bounces, fromX: p.x, fromY: p.y });
+    if (head) ring(h.x, h.y, '#ffe93d', 26, 0.25, 2);
+    damage(h.p, dmg, p, { charged, bounces: h.bounces, fromX: p.x, fromY: p.y, head });
   }
 }
 
@@ -331,15 +411,18 @@ function damage(v, amount, by, info) {
   v.hp -= dmg;
   v.lastHurt = G.time; v.hurtFlash = 1;
   v.damagers.set(by, G.time);
+  if (info.head && by) by.headshots++;
   const a = audioFor(v.x, v.y);
   if (v === G.human) {
-    Sound.sfx.hurt(); shake(5);
+    Sound.sfx.hurt(); shake(info.head ? 9 : 5);
+    if (info.head) floatText(v.x, v.y - 30, 'HEADSHOT -' + Math.round(amount), '#ff2d6f', 15);
     G.dmgInd.push({ ang: Math.atan2(info.fromY - v.y, info.fromX - v.x), t: 1 });
     G.emit('hurt');
   } else Sound.sfx.hit(a.v * 0.7, a.pan);
   if (by === G.human) {
-    G.hitmarker = 0.22; G.hitmarkerKill = v.hp <= 0; Sound.sfx.hitmark();
-    floatText(v.x + rand(-10, 10), v.y - 26, '-' + Math.round(amount), info.charged ? '#ffb627' : '#ffffff', info.charged ? 18 : 14);
+    G.hitmarker = 0.22; G.hitmarkerKill = v.hp <= 0; G.hitmarkerHead = !!info.head; Sound.sfx.hitmark();
+    if (info.head) { Sound.sfx.headshot(); floatText(v.x + rand(-10, 10), v.y - 30, 'HEADSHOT ' + Math.round(amount), '#ffe93d', 17); }
+    else floatText(v.x + rand(-10, 10), v.y - 26, '-' + Math.round(amount), info.charged ? '#ffb627' : '#ffffff', info.charged ? 18 : 14);
   }
   if (v.ai && by) { v.ai.target = v.ai.target && v.ai.target.alive ? v.ai.target : by; v.ai.reaction = Math.min(v.ai.reaction, 0.15); }
   if (v.hp <= 0) tagOut(v, by, info);
@@ -372,13 +455,19 @@ function tagOut(v, by, info) {
     else if (v !== G.human) Sound.sfx.tagFar(a.v, a.pan);
   }
   if (v === G.human) { Sound.sfx.tagged(); G.lastKillerOfHuman = by; }
+  if (isSurvival()) {
+    v.respawnT = Infinity;
+    if (info.head) tags.unshift('HEADSHOT');
+  }
   G.emit('tag', { victim: v, by, info, tags });
+  if (isSurvival() && v === G.human) endMatch();
   checkWin();
 }
 
 /* ---------------------------- player update ---------------------------- */
 function updatePlayer(p, dt) {
   if (!p.alive) {
+    if (isSurvival()) return;
     p.respawnT -= dt;
     if (p.respawnT <= 0 && G.state === 'playing') spawnPlayer(p, false);
     return;
@@ -397,7 +486,8 @@ function updatePlayer(p, dt) {
   } else if (G.time - p.lastFired > CFG.HEAT_DELAY && !p.charging) p.heat = Math.max(0, p.heat - CFG.HEAT_COOL * dt);
 
   // vest regen
-  if (G.time - p.lastHurt > CFG.REGEN_DELAY && p.hp < 100) p.hp = Math.min(100, p.hp + CFG.REGEN_RATE * dt);
+  const surv = isSurvival();
+  if (!(surv && p.isBot) && G.time - p.lastHurt > CFG.REGEN_DELAY && p.hp < p.maxHp) p.hp = Math.min(p.maxHp, p.hp + CFG.REGEN_RATE * dt);
 
   const canAct = G.state === 'playing';
   // movement
@@ -426,10 +516,12 @@ function updatePlayer(p, dt) {
 
   // pads
   for (const pad of G.pads) {
+    if (surv && p.isBot) break;
     if (pad.active && d2(p.x, p.y, pad.x, pad.y) < (p.r + 22) ** 2) grabPower(p, pad);
   }
 
   if (!canAct) { p.charging = false; p.charge = 0; return; }
+  if (surv) { updateGun(p, dt); return; }
 
   // weapons
   const rapid = p.power.rapid > 0;
@@ -455,6 +547,38 @@ function updatePlayer(p, dt) {
     if (!rapid) addHeat(p, CFG.HEAT_SHOT);
   }
 }
+/* Version 2 guns: magazine + reload instead of heat/overcharge. */
+function startReload(p) {
+  if (p.reloadT > 0 || p.ammo >= p.mag) return;
+  p.reloadT = p.isBot ? SURV.BOT_RELOAD : SURV.PLAYER_RELOAD;
+  if (p === G.human) Sound.sfx.reload();
+}
+function updateGun(p, dt) {
+  if (p.reloadT > 0) {
+    p.reloadT -= dt;
+    if (p.reloadT <= 0) { p.reloadT = 0; p.ammo = p.mag; if (p === G.human) Sound.sfx.cooled(); }
+    return;
+  }
+  if (p.wantReload) { p.wantReload = false; startReload(p); return; }
+  const rapid = p.power.rapid > 0;
+  if (p.wantFire && p.fireCd <= 0 && p.ammo > 0) {
+    p.fireCd = p.isBot ? SURV.BOT_FIRE_INT : rapid ? CFG.RAPID_INT : SURV.PLAYER_FIRE_INT;
+    fireBeam(p, false, 0, p.isBot ? botAimAngle(p) : null);
+    if (!rapid || p.isBot) p.ammo--;
+    if (p.ammo <= 0) startReload(p);
+  }
+}
+// Aimbot: always on target. Most shots land on the body, some go for the head.
+function botAimAngle(b) {
+  const t = b.ai.target;
+  if (!t) return b.angle;
+  const base = Math.atan2(t.y - b.y, t.x - b.x);
+  const dist = Math.max(40, Math.hypot(t.x - b.x, t.y - b.y));
+  if (Math.random() < SURV.BOT_HEAD_CHANCE) return base;
+  const off = rand(SURV.HEAD_R + 2, t.r - 2) * (Math.random() < 0.5 ? -1 : 1);
+  return base + Math.asin(clamp(off / dist, -1, 1));
+}
+
 function addHeat(p, h) {
   p.heat += h;
   if (p.heat >= 100) {
@@ -532,7 +656,7 @@ function botThink(b) {
   let goal = null;
   const zoneMode = G.cfg.mode === 'zone';
   const z = G.map.zone;
-  if (!best || b.hp < 40) {
+  if ((!best || b.hp < 40) && !isSurvival()) {
     // hunt power-ups nearby
     let bp = null, bpd = (b.hp < 50 ? 900 : 650) ** 2;
     for (const pad of G.pads) {
@@ -624,6 +748,8 @@ function botUpdate(b, dt) {
     ai.lx = b.x; ai.ly = b.y; ai.stuckT = 0;
   }
 
+  if (isSurvival()) { aimbotUpdate(b, dt, mx, my, ml); return; }
+
   // aim
   ai.noise = lerp(ai.noise, ai.noiseTarget || 0, Math.min(1, dt * 4));
   b.wantFire = false; b.wantCharge = false;
@@ -653,15 +779,38 @@ function botUpdate(b, dt) {
   b.angle += clamp(da, -maxTurn, maxTurn);
 }
 
+function aimbotUpdate(b, dt, mx, my, ml) {
+  const ai = b.ai;
+  b.wantFire = false; b.wantCharge = false;
+  const t = G.human && G.human.alive ? G.human : null;
+  const sees = t && d2(b.x, b.y, t.x, t.y) < 1400 * 1400 && canSee(b, t);
+  if (sees) {
+    ai.target = t;
+    b.angle = Math.atan2(t.y - b.y, t.x - b.x); // perfect tracking
+    if (b.reloadT > 0) ai.lock = 0;
+    else {
+      ai.lock = Math.min(SURV.BOT_LOCK, (ai.lock || 0) + dt);
+      if (ai.lock >= SURV.BOT_LOCK) b.wantFire = true;
+    }
+    if (G.time - b.lastHurt < 0.05 && b.dashCd <= 0 && Math.random() < 0.35) {
+      b.input.x = -Math.sin(b.angle) * ai.strafe; b.input.y = Math.cos(b.angle) * ai.strafe; b.wantDash = true;
+    }
+  } else {
+    ai.lock = Math.max(0, (ai.lock || 0) - dt * 2);
+    const desired = ml > 0.01 ? Math.atan2(my, mx) : b.angle;
+    b.angle += clamp(angDiff(b.angle, desired), -8 * dt, 8 * dt);
+  }
+}
+
 /* ---------------------------- match flow ---------------------------- */
 function checkWin() {
-  if (G.state !== 'playing' || G.attract) return;
+  if (G.state !== 'playing' || G.attract || isSurvival()) return;
   const m = G.cfg.mode;
   if (m === 'ffa') { if (G.players.some(p => p.tags >= G.limit)) endMatch(); }
   else if (G.teamScore[0] >= G.limit || G.teamScore[1] >= G.limit) endMatch();
 }
 function standings() {
-  const score = p => p.tags * 100 + p.assists * 40 + Math.floor(p.zoneTime) * 5;
+  const score = p => p.tags * 100 + p.assists * 40 + Math.floor(p.zoneTime) * 5 + (isSurvival() && p === G.human ? p.headshots * 25 + Math.max(0, G.wave - 1) * 250 : 0);
   return G.players.map(p => ({ p, score: score(p) })).sort((a, b) => b.p.tags - a.p.tags || b.score - a.score || a.p.deaths - b.p.deaths);
 }
 function endMatch() {
@@ -670,13 +819,15 @@ function endMatch() {
   Sound.chargeStop();
   let result = 'draw';
   const h = G.human;
-  if (G.cfg.mode === 'ffa') {
+  if (isSurvival()) result = 'survival';
+  else if (G.cfg.mode === 'ffa') {
     const s = standings();
     result = s[0].p === h ? 'win' : 'lose';
     G.placement = s.findIndex(e => e.p === h) + 1;
   } else if (G.teamScore[0] !== G.teamScore[1]) result = (G.teamScore[0] > G.teamScore[1]) === (h.team === 0) ? 'win' : 'lose';
   G.result = result;
-  setTimeout(() => G.emit('over', result), 1700);
+  const id = G.matchId;
+  setTimeout(() => { if (G.matchId === id) G.emit('over', result); }, 1700);
 }
 function updateZone(dt) {
   if (G.cfg.mode !== 'zone') return;
@@ -706,7 +857,8 @@ function update(rdt) {
     if (G.countdown <= 0) { G.state = 'playing'; G.emit('go'); }
   } else if (G.state === 'playing') {
     G.matchTime += dt;
-    if (!G.attract) { G.timeLeft -= dt; if (G.timeLeft <= 0) { G.timeLeft = 0; endMatch(); } }
+    if (isSurvival()) updateSurvival(dt);
+    else if (!G.attract) { G.timeLeft -= dt; if (G.timeLeft <= 0) { G.timeLeft = 0; endMatch(); } }
   }
 
   // human input
@@ -724,8 +876,9 @@ function update(rdt) {
     h.angle = Math.atan2(w.y - h.y, w.x - h.x);
     h.wantFire = Input.lmb; h.wantCharge = Input.rmb;
     if (Input.dash) h.wantDash = true;
+    if (Input.reload) h.wantReload = true;
   }
-  Input.dash = false;
+  Input.dash = false; Input.reload = false;
 
   if (G.state !== 'over' || G.slowmo > 0) {
     for (const p of G.players) if (p.ai && p.alive && G.state !== 'countdown') botUpdate(p, dt);
@@ -859,6 +1012,7 @@ function render() {
   }
   ctx.globalAlpha = 1;
 
+  if (isSurvival()) drawAimbotSights();
   for (const p of G.players) if (p.alive) drawPlayer(p, bloom);
 
   // beams + particles (additive)
@@ -899,6 +1053,24 @@ function render() {
   // screen space
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   if (G.human && !G.attract) drawScreenHud();
+}
+
+// telegraph: a red sight line grows brighter as a bot locks on
+function drawAimbotSights() {
+  const h = G.human;
+  if (!h || !h.alive) return;
+  ctx.lineCap = 'round';
+  for (const b of G.players) {
+    if (!b.isBot || !b.alive || !b.ai.lock || b.reloadT > 0) continue;
+    const f = b.ai.lock / SURV.BOT_LOCK;
+    const firing = f >= 1;
+    ctx.globalAlpha = firing ? 0.9 : 0.15 + f * 0.55;
+    ctx.strokeStyle = firing ? '#ffffff' : '#ff2d6f';
+    ctx.lineWidth = firing ? 1.5 : 1 + f;
+    ctx.setLineDash(firing ? [] : [10, 8]);
+    ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.lineTo(h.x, h.y); ctx.stroke();
+  }
+  ctx.setLineDash([]); ctx.globalAlpha = 1;
 }
 
 function drawWalls(bloom) {
@@ -995,7 +1167,12 @@ function drawPlayer(p, bloom) {
   ctx.strokeStyle = p.color; ctx.lineWidth = 3; ctx.stroke();
   // vest integrity arc
   ctx.strokeStyle = p.hp < 35 ? '#ff2d6f' : '#ffffff'; ctx.globalAlpha *= 0.85; ctx.lineWidth = 2.5;
-  ctx.beginPath(); ctx.arc(0, 0, p.r - 6, -Math.PI / 2, -Math.PI / 2 + TAU * (p.hp / 100)); ctx.stroke();
+  ctx.beginPath(); ctx.arc(0, 0, p.r - 6, -Math.PI / 2, -Math.PI / 2 + TAU * (p.hp / p.maxHp)); ctx.stroke();
+  if (isSurvival()) {
+    // head hitbox: the glowing core
+    ctx.fillStyle = p.color; ctx.globalAlpha = blink ? 0.4 : 0.95;
+    ctx.beginPath(); ctx.arc(0, 0, SURV.HEAD_R - 1.5, 0, TAU); ctx.fill();
+  }
   ctx.globalAlpha = blink ? 0.45 : 1;
   // visor
   ctx.save(); ctx.rotate(p.angle);
@@ -1034,10 +1211,19 @@ function drawPlayer(p, bloom) {
     ctx.fillStyle = p.color; ctx.globalAlpha = 0.9;
     ctx.fillText(p.name, p.x, p.y - p.r - 16);
     ctx.globalAlpha = 1;
-    const bw = 34, hp = p.hp / 100;
+    const bw = p.maxHp > 100 ? 42 : 34, hp = p.hp / p.maxHp;
     ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(p.x - bw / 2, p.y - p.r - 11, bw, 3);
     ctx.fillStyle = hp < 0.35 ? '#ff2d6f' : p.color; ctx.fillRect(p.x - bw / 2, p.y - p.r - 11, bw * hp, 3);
     if (p.overshield > 0) { ctx.fillStyle = '#7cf8ff'; ctx.fillRect(p.x - bw / 2, p.y - p.r - 14, bw * p.overshield / CFG.OVERSHIELD, 2); }
+    if (isSurvival() && p.isBot && p.reloadT > 0) {
+      const f = 1 - p.reloadT / SURV.BOT_RELOAD;
+      ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r + 9, 0, TAU); ctx.stroke();
+      ctx.strokeStyle = '#ffb627';
+      ctx.beginPath(); ctx.arc(p.x, p.y, p.r + 9, -Math.PI / 2, -Math.PI / 2 + TAU * f); ctx.stroke();
+      ctx.font = '700 10px Rajdhani, sans-serif'; ctx.fillStyle = '#ffb627';
+      ctx.fillText('RELOADING ' + p.reloadT.toFixed(1), p.x, p.y + p.r + 24);
+    }
   }
 }
 
@@ -1059,8 +1245,9 @@ function drawScreenHud() {
   ctx.globalAlpha = 1;
   if (!h.alive || G.state === 'over') return;
   // crosshair
-  const spread = 7 + h.heat * 0.12 + (h.recoil * 5);
-  const col = h.overheated ? '#ff2d6f' : '#ffffff';
+  const surv = isSurvival();
+  const spread = 7 + (surv ? 0 : h.heat * 0.12) + (h.recoil * 5);
+  const col = h.overheated || (surv && h.reloadT > 0) ? '#ff2d6f' : '#ffffff';
   ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.lineCap = 'butt';
   ctx.shadowColor = h.color; ctx.shadowBlur = G.settings.bloom ? 6 : 0;
   ctx.beginPath();
@@ -1073,7 +1260,18 @@ function drawScreenHud() {
   // heat arc
   ctx.strokeStyle = h.overheated ? '#ff2d6f' : h.heat > 70 ? '#ffb627' : 'rgba(182,255,59,0.8)';
   ctx.lineWidth = 2.5;
-  if (h.heat > 1) { ctx.beginPath(); ctx.arc(mx, my, 24, Math.PI * 0.75, Math.PI * 0.75 + (h.heat / 100) * Math.PI * 0.5); ctx.stroke(); }
+  if (surv) {
+    if (h.reloadT > 0) {
+      ctx.strokeStyle = '#ffb627';
+      ctx.beginPath(); ctx.arc(mx, my, 22, -Math.PI / 2, -Math.PI / 2 + TAU * (1 - h.reloadT / SURV.PLAYER_RELOAD)); ctx.stroke();
+    } else {
+      ctx.fillStyle = h.ammo <= 2 ? '#ffb627' : 'rgba(255,255,255,0.8)';
+      for (let i = 0; i < h.mag; i++) {
+        const a = Math.PI * 0.62 + (i / (h.mag - 1)) * Math.PI * 0.76;
+        if (i < h.ammo) ctx.fillRect(mx + Math.cos(a) * 24 - 1.5, my + Math.sin(a) * 24 - 1.5, 3, 3);
+      }
+    }
+  } else if (h.heat > 1) { ctx.beginPath(); ctx.arc(mx, my, 24, Math.PI * 0.75, Math.PI * 0.75 + (h.heat / 100) * Math.PI * 0.5); ctx.stroke(); }
   if (h.charging) {
     ctx.strokeStyle = h.charge >= 1 ? '#ffffff' : '#ffb627'; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.arc(mx, my, 20, -Math.PI / 2, -Math.PI / 2 + TAU * h.charge); ctx.stroke();
@@ -1081,7 +1279,7 @@ function drawScreenHud() {
   // hitmarker
   if (G.hitmarker > 0) {
     const a = G.hitmarker / 0.22, s = 6 + (1 - a) * 4, o = 5;
-    ctx.globalAlpha = a; ctx.strokeStyle = G.hitmarkerKill ? '#ff2d6f' : '#ffffff'; ctx.lineWidth = G.hitmarkerKill ? 3 : 2;
+    ctx.globalAlpha = a; ctx.strokeStyle = G.hitmarkerKill ? '#ff2d6f' : G.hitmarkerHead ? '#ffe93d' : '#ffffff'; ctx.lineWidth = G.hitmarkerKill || G.hitmarkerHead ? 3 : 2;
     ctx.beginPath();
     ctx.moveTo(mx - o, my - o); ctx.lineTo(mx - o - s, my - o - s);
     ctx.moveTo(mx + o, my - o); ctx.lineTo(mx + o + s, my - o - s);
@@ -1117,9 +1315,9 @@ function renderMinimap() {
   for (const p of G.players) {
     if (!p.alive) continue;
     const friendly = p === h || !isEnemy(h, p);
-    const pinged = G.time - p.lastFired < 1.2;
+    const pinged = isSurvival() || G.time - p.lastFired < 1.2;
     if (!friendly && !pinged) continue;
-    const a = friendly ? 1 : clamp(1.2 - (G.time - p.lastFired), 0, 1);
+    const a = friendly || isSurvival() ? 1 : clamp(1.2 - (G.time - p.lastFired), 0, 1);
     mmc.globalAlpha = a; mmc.fillStyle = p.color;
     mmc.beginPath(); mmc.arc(p.x, p.y, p === h ? 42 : 32, 0, TAU); mmc.fill();
     if (p === h) {

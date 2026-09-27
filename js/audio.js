@@ -177,6 +177,14 @@ const Sound = (() => {
     lose() {
       [392, 370, 349, 262].forEach((f, i) => tone({ type: 'sawtooth', f0: f, dur: 0.35, vol: 0.08, when: i * 0.22, lp: 1500 }));
     },
+    headshot() {
+      tone({ type: 'square', f0: 2400, f1: 3200, dur: 0.08, vol: 0.08, lp: 6000 });
+      tone({ type: 'sine', f0: 3600, dur: 0.12, vol: 0.07, when: 0.04 });
+    },
+    reload() {
+      noise({ f0: 2500, dur: 0.05, vol: 0.1, q: 3 });
+      tone({ type: 'square', f0: 300, f1: 180, dur: 0.06, vol: 0.06, lp: 1500, when: 0.02 });
+    },
     zone() { tone({ type: 'sine', f0: 1046, dur: 0.06, vol: 0.05 }); },
   };
 

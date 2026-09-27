@@ -8,9 +8,9 @@ const store = {
   set(k, v) { try { localStorage.setItem('laserz.' + k, JSON.stringify(v)); } catch (e) { /* storage unavailable */ } },
 };
 
-const setup = Object.assign({ callsign: 'OPERATOR', mode: 'tdm', map: 'foundry', diff: 'veteran', players: 8, minutes: 5 }, store.get('setup', {}));
+const setup = Object.assign({ version: 1, callsign: 'OPERATOR', mode: 'tdm', map: 'foundry', diff: 'veteran', players: 8, minutes: 5 }, store.get('setup', {}));
 const settings = Object.assign({ master: 80, sfx: 80, music: 45, shake: true, voice: true, bloom: true, fps: false }, store.get('settings', {}));
-const career = Object.assign({ matches: 0, wins: 0, tags: 0, streak: 0 }, store.get('career', {}));
+const career = Object.assign({ matches: 0, wins: 0, tags: 0, streak: 0, bestWave: 0, bestScore: 0 }, store.get('career', {}));
 const RANKS = [[0, 'RECRUIT'], [10, 'CADET'], [40, 'OPERATIVE'], [100, 'SPECIALIST'], [200, 'VANGUARD'], [400, 'ELITE'], [750, 'PHANTOM'], [1200, 'LEGEND']];
 const TIPS = [
   'Mirror walls bounce every laser. Aim at them to tag enemies hiding around corners.',
@@ -51,6 +51,10 @@ function initMenu() {
   segment('diff-seg', 'diff', v => v);
   segment('time-seg', 'minutes', v => +v);
 
+  document.querySelectorAll('#version-switch button').forEach(b => b.addEventListener('click', () => {
+    setup.version = +b.dataset.version; saveSetup(); refreshMenu(); Sound.sfx.uiSelect();
+  }));
+
   const bots = $('bots');
   bots.value = setup.players;
   bots.addEventListener('input', () => { setup.players = +bots.value; saveSetup(); refreshMenu(); });
@@ -75,6 +79,9 @@ function refreshMenu() {
   document.querySelectorAll('#diff-seg button').forEach(b => b.classList.toggle('active', b.dataset.v === setup.diff));
   document.querySelectorAll('#time-seg button').forEach(b => b.classList.toggle('active', +b.dataset.v === setup.minutes));
   $('bots-val').textContent = setup.players;
+  document.querySelectorAll('#version-switch button').forEach(b => b.classList.toggle('active', +b.dataset.version === setup.version));
+  document.body.classList.toggle('v2', setup.version === 2);
+  $('deploy').querySelector('span').textContent = setup.version === 2 ? 'GO SOLO' : 'DEPLOY';
   renderLineup();
 }
 
@@ -98,6 +105,7 @@ function refreshCareer() {
   $('car-wins').textContent = career.wins;
   $('car-tags').textContent = career.tags;
   $('car-streak').textContent = career.streak;
+  $('v2-best').textContent = career.bestWave ? `WAVE ${career.bestWave} · ${career.bestScore} PTS` : '—';
   let idx = 0;
   RANKS.forEach((r, i) => { if (career.tags >= r[0]) idx = i; });
   $('car-rank').textContent = RANKS[idx][1];
@@ -131,7 +139,8 @@ function deploy() {
   document.querySelectorAll('.modal').forEach(m => m.classList.add('hidden'));
   $('hud').classList.remove('hidden');
   document.body.classList.add('playing');
-  G.startMatch({ mode: setup.mode, map: setup.map, diff: setup.diff, players: setup.players, minutes: setup.minutes, callsign: setup.callsign }, false);
+  const mode = setup.version === 2 ? 'survival' : setup.mode;
+  G.startMatch({ mode, map: setup.map, diff: setup.diff, players: setup.players, minutes: setup.minutes, callsign: setup.callsign }, false);
   Sound.playMusic('battle');
   hudInit();
 }
@@ -216,6 +225,7 @@ window.addEventListener('keydown', e => {
   if (e.code === 'Enter' && screen === 'menu') { deploy(); return; }
   if (e.code === 'Space' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') { if (!e.repeat) Input.dash = true; e.preventDefault(); }
   if (e.code === 'KeyE') Input.rmb = true;
+  if (e.code === 'KeyR' && !e.repeat) Input.reload = true;
   Input.keys[e.code] = true;
 });
 window.addEventListener('keyup', e => {
@@ -251,15 +261,23 @@ function hudInit() {
   for (const k in hudCache) delete hudCache[k];
   $('killfeed').innerHTML = '';
   $('powerups').innerHTML = '';
+  powerEls = {};
   $('death-screen').classList.add('hidden');
   $('announcer').classList.remove('show');
   const m = G.cfg.mode;
-  $('mode-label').textContent = `${MODES[m].name} · ${m === 'zone' ? G.limit + ' PTS' : 'FIRST TO ' + G.limit}`;
+  const surv = m === 'survival';
+  $('mode-label').textContent = surv ? 'LONE WOLF · SURVIVE' : `${MODES[m].name} · ${m === 'zone' ? G.limit + ' PTS' : 'FIRST TO ' + G.limit}`;
+  $('heat-label').textContent = surv ? 'MAGAZINE' : 'LASER TEMP';
+  $('st-deaths-label').textContent = surv ? 'HEADSHOTS' : 'DEATHS';
+  $('ab-charge-icon').innerHTML = surv ? '&#8635;' : '&#9889;';
+  $('ab-charge-key').textContent = surv ? 'R' : 'RMB';
+  $('ab-charge-name').textContent = surv ? 'RELOAD' : 'OVERCHARGE';
+  document.querySelector('.hp-ticks').style.visibility = surv ? 'hidden' : '';
   $('mm-map').textContent = G.map.name;
   $('v-name').textContent = G.human.name;
   $('v-name').style.color = G.human.color;
   $('countdown').classList.remove('hidden');
-  $('cd-num').textContent = '3'; $('cd-sub').textContent = `${G.map.name} · ${MODES[m].name}`;
+  $('cd-num').textContent = '3'; $('cd-sub').textContent = surv ? `${G.map.name} · ONE LIFE · AIMBOTS NEVER MISS` : `${G.map.name} · ${MODES[m].name}`;
   popCount();
   Sound.sfx.beep(false);
 }
@@ -272,8 +290,17 @@ function updateHud() {
   const h = G.human;
   if (!h || G.attract) return;
   const m = G.cfg.mode;
+  const surv = m === 'survival';
   // top bar
-  if (m === 'ffa') {
+  if (surv) {
+    setText('ts-left-label', 'WAVE');
+    setText('ts-left', G.wave || 0);
+    setStyle('ts-left-bar', 'width', Math.min(100, (G.wave || 0) / SURV.MAX_BOTS * 100) + '%');
+    const total = G.players.filter(p => p.isBot).length;
+    setText('ts-right-label', 'HOSTILES');
+    setText('ts-right', G.botsLeft || 0);
+    setStyle('ts-right-bar', 'width', (total ? G.botsLeft / total * 100 : 0) + '%');
+  } else if (m === 'ffa') {
     const s = G.standings();
     const rank = s.findIndex(e => e.p === h) + 1;
     const leader = s[0].p === h ? s[1] && s[1].p : s[0].p;
@@ -292,45 +319,68 @@ function updateHud() {
     setStyle('ts-left-bar', 'width', Math.min(100, G.teamScore[0] / G.limit * 100) + '%');
     setStyle('ts-right-bar', 'width', Math.min(100, G.teamScore[1] / G.limit * 100) + '%');
   }
-  setText('clock', fmtTime(G.timeLeft));
-  $('clock').classList.toggle('warn', G.timeLeft < 30 && G.state === 'playing');
-  if (m === 'zone') {
+  setText('clock', fmtTime(surv ? G.matchTime : G.timeLeft));
+  $('clock').classList.toggle('warn', !surv && G.timeLeft < 30 && G.state === 'playing');
+  if (surv) {
+    const brk = G.waveBreak > 0 && G.state === 'playing';
+    setText('zone-status', brk ? `NEXT WAVE IN ${Math.ceil(G.waveBreak)}` : `${G.botsLeft} AIMBOT${G.botsLeft === 1 ? '' : 'S'} ACTIVE`);
+    setStyle('zone-status', 'color', brk ? '#b6ff3b' : '#ff2d6f');
+  } else if (m === 'zone') {
     const zs = G.zoneContested ? 'CONTESTED' : G.zoneOwner < 0 ? 'ZONE NEUTRAL' : `${TEAM_NAMES[G.zoneOwner]} HOLDS ZONE`;
     setText('zone-status', zs);
     setStyle('zone-status', 'color', G.zoneContested ? '#ffb627' : G.zoneOwner < 0 ? '#7d8bb0' : TEAM_COLORS[G.zoneOwner]);
   } else setText('zone-status', '');
 
   // stats
-  setText('st-tags', h.tags); setText('st-deaths', h.deaths); setText('st-streak', h.streak);
+  setText('st-tags', h.tags); setText('st-deaths', surv ? h.headshots : h.deaths); setText('st-streak', h.streak);
   setText('st-acc', (h.shots ? Math.round(h.hitsLanded / h.shots * 100) : 0) + '%');
 
   // vitals
   const hp = Math.max(0, Math.ceil(h.hp));
   setText('v-hp', hp + (h.overshield > 0 ? '+' + Math.ceil(h.overshield) : ''));
-  setStyle('hp-fill', 'width', hp + '%');
-  $('hp-fill').classList.toggle('low', hp < 35);
+  setStyle('hp-fill', 'width', (hp / h.maxHp * 100) + '%');
+  $('hp-fill').classList.toggle('low', hp < h.maxHp * 0.35);
   setStyle('os-fill', 'width', (h.overshield / CFG.OVERSHIELD * 30) + '%');
   const regen = h.alive && h.hp < 100 && G.time - h.lastHurt > CFG.REGEN_DELAY;
   setText('v-regen', regen ? 'RECHARGING ▲' : '');
   setStyle('fx-lowhp', 'opacity', h.alive && hp < 35 ? '1' : '0');
 
+  if (surv) updateAmmoHud(h); else updateHeatHud(h);
+  setStyle('ab-dash', '--p', (1 - h.dashCd / (CFG.DASH_CD * (h.power.haste > 0 ? 0.55 : 1))).toFixed(3));
+  $('ab-dash').classList.toggle('ready', h.dashCd <= 0);
+  updatePowerChips(h);
+  updateDeathScreen(h);
+  if (settings.fps) setText('fps', G.fps() + ' FPS');
+  if (!$('scoreboard').classList.contains('hidden')) renderScoreboard();
+}
+
+function updateAmmoHud(h) {
+  const reloading = h.reloadT > 0;
+  setStyle('heat-fill', 'width', (reloading ? (1 - h.reloadT / SURV.PLAYER_RELOAD) : h.ammo / h.mag) * 100 + '%');
+  $('heat-fill').classList.toggle('over', false);
+  $('heat-fill').classList.toggle('ammo', !reloading);
+  $('heat-fill').classList.toggle('reloading', reloading);
+  setText('heat-state', h.power.rapid > 0 ? 'RAPID · INFINITE' : reloading ? `RELOADING ${h.reloadT.toFixed(1)}s` : `${h.ammo} / ${h.mag}`);
+  $('heat-state').className = reloading ? 'hot' : h.ammo <= 2 ? 'over' : '';
+  setStyle('ab-charge', '--p', (reloading ? 1 - h.reloadT / SURV.PLAYER_RELOAD : 1).toFixed(3));
+  $('ab-charge').classList.toggle('ready', !reloading && h.ammo < h.mag);
+}
+
+function updateHeatHud(h) {
   // heat
+  $('heat-fill').classList.remove('ammo', 'reloading');
   setStyle('heat-fill', 'width', h.heat + '%');
   $('heat-fill').classList.toggle('over', h.overheated);
   const hs = h.power.rapid > 0 ? 'RAPID · NO HEAT' : h.overheated ? 'OVERHEATED' : h.heat > 70 ? 'HOT' : 'NOMINAL';
   setText('heat-state', hs);
   $('heat-state').className = h.overheated ? 'over' : h.heat > 70 ? 'hot' : '';
 
-  // abilities
-  const dashMax = CFG.DASH_CD * (h.power.haste > 0 ? 0.55 : 1);
-  const dp = 1 - h.dashCd / dashMax;
-  setStyle('ab-dash', '--p', dp.toFixed(3));
-  $('ab-dash').classList.toggle('ready', h.dashCd <= 0);
   const cp = h.charging ? h.charge : h.overheated ? 0 : 1;
   setStyle('ab-charge', '--p', cp.toFixed(3));
   $('ab-charge').classList.toggle('ready', !h.overheated && !h.charging);
+}
 
-  // power-up chips
+function updatePowerChips(h) {
   const pu = $('powerups');
   const active = [];
   for (const k of ['rapid', 'rico', 'haste']) if (h.power[k] > 0) active.push([k, h.power[k] / CFG.POWER_DUR[k]]);
@@ -344,8 +394,9 @@ function updateHud() {
     }
     powerEls[k].querySelector('.pu-t').style.width = (f * 100) + '%';
   }
+}
 
-  // death screen
+function updateDeathScreen(h) {
   const ds = $('death-screen');
   if (!h.alive && G.state === 'playing') {
     ds.classList.remove('hidden');
@@ -355,9 +406,6 @@ function updateHud() {
     setText('ds-time', Math.max(0, h.respawnT).toFixed(1));
     setStyle('ds-bar', 'width', ((1 - h.respawnT / CFG.RESPAWN) * 100) + '%');
   } else ds.classList.add('hidden');
-
-  if (settings.fps) setText('fps', G.fps() + ' FPS');
-  if (!$('scoreboard').classList.contains('hidden')) renderScoreboard();
 }
 
 /* announcer */
@@ -415,6 +463,16 @@ G.on('tag', ev => {
     const lim = G.limit, s = G.teamScore;
     for (const t of [0, 1]) if (s[t] === lim - 5 && ev.by && ev.by.team === t) announce(`${TEAM_NAMES[t]} · 5 TO WIN`, 'MATCH POINT APPROACHING', TEAM_COLORS[t], 2, t === h.team ? 'five tags to victory' : 'enemy team close to victory');
   }
+});
+G.on('wave', (w, n) => {
+  if (G.attract) return;
+  announce(`WAVE ${w}`, `${n} AIMBOTS INBOUND`, '#ff2d6f', 4, `wave ${w}`);
+  Sound.sfx.beep(true);
+});
+G.on('waveClear', w => {
+  if (G.attract) return;
+  announce('WAVE CLEARED', `VEST RESTORED · NEXT WAVE IN ${SURV.WAVE_BREAK}`, '#b6ff3b', 4, 'wave cleared');
+  Sound.sfx.streak();
 });
 G.on('power', t => { announce(POWERS[t].label, 'POWER-UP ACQUIRED', POWERS[t].color, 1); });
 G.on('hurt', () => {
@@ -478,6 +536,8 @@ G.on('over', result => {
   $('scoreboard').classList.add('hidden');
   const banner = $('res-banner');
   const ffa = G.cfg.mode === 'ffa';
+  if (result === 'survival') { survivalResults(h); return; }
+  $('res-table').classList.remove('hidden');
   banner.textContent = result === 'win' ? (ffa ? '1ST PLACE' : 'VICTORY') : result === 'lose' ? (ffa ? `${ordinal(G.placement)} PLACE` : 'DEFEAT') : 'DRAW';
   banner.className = 'res-banner ' + result;
   $('res-sub').textContent = `${MODES[G.cfg.mode].name} · ${G.map.name} · ${G.cfg.diff.toUpperCase()} BOTS · ${fmtTime(G.matchTime)}`;
@@ -510,6 +570,33 @@ G.on('over', result => {
   store.set('career', career);
   Sound.playMusic('menu');
 });
+function survivalResults(h) {
+  const wave = G.wave || 1;
+  const score = G.standings().find(e => e.p === h).score;
+  const newBest = score > 0 && (wave > career.bestWave || (wave === career.bestWave && score > career.bestScore));
+  const banner = $('res-banner');
+  banner.textContent = 'ELIMINATED';
+  banner.className = 'res-banner lose';
+  $('res-sub').textContent = `LONE WOLF · ${G.map.name} · SURVIVED ${fmtTime(G.matchTime)}${newBest ? ' · NEW PERSONAL BEST' : ''}`;
+  $('res-score').innerHTML = `<span class="r">WAVE ${wave}</span>`;
+  const acc = h.shots ? Math.round(h.hitsLanded / h.shots * 100) : 0;
+  const hsRate = h.hitsLanded ? Math.round(h.headshots / h.hitsLanded * 100) : 0;
+  const cards = [
+    ['WAVE', wave, newBest], ['TAGS', h.tags, false], ['HEADSHOTS', h.headshots, false],
+    ['HEADSHOT %', hsRate + '%', false], ['ACCURACY', acc + '%', false], ['SCORE', score, newBest],
+  ];
+  $('res-cards').innerHTML = cards.map(([k, v, hi], i) => `<div class="res-card ${hi ? 'hi' : ''}" style="animation-delay:${0.3 + i * 0.07}s"><span>${k}</span><b>${v}</b></div>`).join('');
+  $('res-table').classList.add('hidden');
+  show('results');
+  Sound.sfx.lose();
+  Sound.speak(newBest ? 'new personal best' : 'eliminated');
+  career.matches++;
+  career.tags += h.tags;
+  career.streak = Math.max(career.streak, h.bestStreak);
+  if (newBest) { career.bestWave = wave; career.bestScore = score; }
+  store.set('career', career);
+  Sound.playMusic('menu');
+}
 function ordinal(n) { const s = ['TH', 'ST', 'ND', 'RD'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); }
 
 /* ---------------------------- boot ---------------------------- */

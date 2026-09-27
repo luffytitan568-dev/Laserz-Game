@@ -19,8 +19,29 @@ python3 -m http.server 8000   # then visit http://localhost:8000
 | Left click (hold) | Fire laser |
 | Right click or `E` (hold) | Overcharge. Release to fire a piercing beam; a full charge tags in one hit |
 | `Space` / `Shift` | Dash |
+| `R` | Reload (Lone Wolf) |
 | `Tab` | Scoreboard |
 | `Esc` | Pause |
+
+## Two versions
+
+Pick a version at the top of the main menu.
+
+- **Version 1 · Arena Tag:** the original game, with team, free-for-all and zone modes.
+- **Version 2 · Lone Wolf:** just you against waves of aimbot bots. You have one life.
+
+| | You | Aimbots |
+| --- | --- | --- |
+| Vest | 100 HP | 150 HP |
+| Magazine | 8 shots | 3 shots |
+| Reload | 2 s (`R`, or automatic when empty) | 4 s |
+| Aim | yours | perfect: they never miss |
+
+- **Headshot:** hit the glowing core of an operator for **50** damage. A body hit does **25**.
+- **Bot warning:** a red sight line shows a bot locking on, and it fires 0.6 s later. An orange ring shows a bot reloading, which is your window to push.
+- **Waves:** each wave adds a bot. Clearing a wave restores your vest.
+
+These numbers are all in `SURV` at the top of `js/game.js`.
 
 ## Features
 

@@ -39,7 +39,7 @@
 
     <div id="hud-stats">
       <div><span>TAGS</span><b id="st-tags">0</b></div>
-      <div><span>DEATHS</span><b id="st-deaths">0</b></div>
+      <div><span id="st-deaths-label">DEATHS</span><b id="st-deaths">0</b></div>
       <div><span>STREAK</span><b id="st-streak">0</b></div>
       <div><span>ACC</span><b id="st-acc">0%</b></div>
     </div>
@@ -63,12 +63,12 @@
 
     <div id="hud-bc">
       <div class="heat">
-        <div class="heat-label"><span>LASER TEMP</span><span id="heat-state">NOMINAL</span></div>
+        <div class="heat-label"><span id="heat-label">LASER TEMP</span><span id="heat-state">NOMINAL</span></div>
         <div class="heat-bar"><div id="heat-fill"></div></div>
       </div>
       <div class="abilities">
         <div class="ab" id="ab-dash"><div class="ab-ring"></div><div class="ab-icon">&#10148;</div><div class="ab-key">SPACE</div><div class="ab-name">DASH</div></div>
-        <div class="ab" id="ab-charge"><div class="ab-ring"></div><div class="ab-icon">&#9889;</div><div class="ab-key">RMB</div><div class="ab-name">OVERCHARGE</div></div>
+        <div class="ab" id="ab-charge"><div class="ab-ring"></div><div class="ab-icon" id="ab-charge-icon">&#9889;</div><div class="ab-key" id="ab-charge-key">RMB</div><div class="ab-name" id="ab-charge-name">OVERCHARGE</div></div>
       </div>
     </div>
 
@@ -92,6 +92,10 @@
       <div class="logo">
         <div class="logo-word" data-text="LASERZ">LASERZ</div>
         <div class="logo-sub">NEON&nbsp;ARENA&nbsp;TAG&nbsp;&nbsp;//&nbsp;&nbsp;SEASON&nbsp;01</div>
+      </div>
+      <div class="version-switch" id="version-switch">
+        <button data-version="1"><small>VERSION 1</small><b>ARENA TAG</b><span>Teams, bots and zones. The classic mode.</span></button>
+        <button data-version="2"><small>VERSION 2</small><b>LONE WOLF</b><span>Just you against waves of aimbots. Headshots count double.</span></button>
       </div>
       <div class="head-actions">
         <button class="icon-btn" data-open="how" title="How to play">?</button>
@@ -120,8 +124,35 @@
       <section class="panel setup">
         <div class="panel-title"><span>MATCH SETUP</span><i></i></div>
 
-        <div class="group-label">GAME MODE</div>
-        <div class="cards" id="mode-cards">
+        <div class="v2-brief" id="v2-brief">
+          <div class="group-label">LONE WOLF · RULES OF ENGAGEMENT</div>
+          <div class="v2-vs">
+            <div class="v2-side you">
+              <div class="v2-who">YOU</div>
+              <div class="v2-row"><span>VEST</span><b>100 HP</b></div>
+              <div class="v2-row"><span>MAGAZINE</span><b>8 SHOTS</b></div>
+              <div class="v2-row"><span>RELOAD</span><b>2.0 s</b></div>
+              <div class="v2-row"><span>AIM</span><b>YOURS</b></div>
+            </div>
+            <div class="v2-mid">VS</div>
+            <div class="v2-side bot">
+              <div class="v2-who">AIMBOTS</div>
+              <div class="v2-row"><span>VEST</span><b>150 HP</b></div>
+              <div class="v2-row"><span>MAGAZINE</span><b>3 SHOTS</b></div>
+              <div class="v2-row"><span>RELOAD</span><b>4.0 s</b></div>
+              <div class="v2-row"><span>AIM</span><b>PERFECT</b></div>
+            </div>
+          </div>
+          <div class="v2-dmg">
+            <div><i class="core"></i><b>HEADSHOT · 50</b><span>Hit the glowing core</span></div>
+            <div><i class="ring"></i><b>BODY · 25</b><span>Anywhere else</span></div>
+          </div>
+          <p class="v2-note">Bots never miss. A <b>red sight line</b> shows a bot locking on, and it fires 0.6 s later. Get behind cover, wait for the orange <b>RELOADING</b> ring, then push. Each wave adds another bot, and you have one life.</p>
+          <div class="v2-best">PERSONAL BEST <b id="v2-best">—</b></div>
+        </div>
+
+        <div class="v1-only group-label">GAME MODE</div>
+        <div class="cards v1-only" id="mode-cards">
           <button class="card" data-mode="tdm">
             <svg viewBox="0 0 40 40"><circle cx="13" cy="20" r="7"/><circle cx="27" cy="20" r="7"/><path d="M4 34h32"/></svg>
             <b>TEAM TAG</b><small>Blue vs Red. First team to the tag limit wins.</small>
@@ -139,7 +170,7 @@
         <div class="group-label">ARENA</div>
         <div class="cards maps" id="map-cards"></div>
 
-        <div class="row2">
+        <div class="row2 v1-only">
           <div>
             <div class="group-label">BOT SKILL</div>
             <div class="seg" id="diff-seg">
@@ -159,9 +190,11 @@
           </div>
         </div>
 
-        <div class="group-label">OPERATORS IN ARENA <b id="bots-val">8</b></div>
-        <input type="range" id="bots" min="2" max="12" step="1" value="8" class="slider">
-        <div class="lineup" id="lineup"></div>
+        <div class="v1-only">
+          <div class="group-label">OPERATORS IN ARENA <b id="bots-val">8</b></div>
+          <input type="range" id="bots" min="2" max="12" step="1" value="8" class="slider">
+          <div class="lineup" id="lineup"></div>
+        </div>
       </section>
     </main>
 
@@ -171,7 +204,8 @@
         <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> MOVE</span>
         <span><kbd>MOUSE</kbd> AIM</span>
         <span><kbd>LMB</kbd> FIRE</span>
-        <span><kbd>RMB</kbd> OVERCHARGE</span>
+        <span class="v1-only"><kbd>RMB</kbd> OVERCHARGE</span>
+        <span class="v2-only"><kbd>R</kbd> RELOAD</span>
         <span><kbd>SPACE</kbd> DASH</span>
         <span><kbd>TAB</kbd> SCORES</span>
       </div>
@@ -232,12 +266,15 @@
             <li><span><kbd>LMB</kbd></span>Fire laser (hold for auto)</li>
             <li><span><kbd>RMB</kbd></span>Hold to overcharge, release to fire a piercing beam</li>
             <li><span><kbd>SPACE</kbd>/<kbd>SHIFT</kbd></span>Dash</li>
+            <li><span><kbd>R</kbd></span>Reload (Lone Wolf)</li>
             <li><span><kbd>TAB</kbd></span>Scoreboard</li>
             <li><span><kbd>ESC</kbd></span>Pause</li>
           </ul>
           <h4>THE RULES</h4>
           <p>Your vest takes 4 hits. Get tagged and you're out for 3 seconds. Stay out of fire and the vest recharges.</p>
           <p>Every shot heats your laser. Hit <b class="c-amber">100°</b> and it locks until it cools, so fire in bursts.</p>
+          <h4>LONE WOLF (VERSION 2)</h4>
+          <p>It's just you (100 HP) against waves of aimbots (150 HP each). Hitting the glowing <b class="c-amber">core</b> is a headshot for 50 damage. A body hit does 25. You carry 8 shots and reload in 2 s. Bots carry 3 shots and reload in 4 s.</p>
         </div>
         <div>
           <h4>POWER-UPS</h4>
