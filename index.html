@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LASERZ — Neon Arena Tag</title>
+  <meta name="description" content="A fast neon laser tag arena shooter. Bank shots off mirrors, overcharge your beam, tag everyone.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="fx-vignette"></div>
+  <div id="fx-damage"></div>
+  <div id="fx-lowhp"></div>
+  <div id="fx-scan"></div>
+
+  <!-- ================= HUD ================= -->
+  <div id="hud" class="hidden">
+    <div id="hud-top">
+      <div class="team-score left">
+        <div class="ts-label" id="ts-left-label">BLUE</div>
+        <div class="ts-val" id="ts-left">0</div>
+        <div class="ts-bar"><i id="ts-left-bar"></i></div>
+      </div>
+      <div id="hud-clock">
+        <div id="clock">5:00</div>
+        <div id="mode-label">TEAM DEATHMATCH</div>
+        <div id="zone-status"></div>
+      </div>
+      <div class="team-score right">
+        <div class="ts-label" id="ts-right-label">RED</div>
+        <div class="ts-val" id="ts-right">0</div>
+        <div class="ts-bar"><i id="ts-right-bar"></i></div>
+      </div>
+    </div>
+
+    <div id="hud-stats">
+      <div><span>TAGS</span><b id="st-tags">0</b></div>
+      <div><span>DEATHS</span><b id="st-deaths">0</b></div>
+      <div><span>STREAK</span><b id="st-streak">0</b></div>
+      <div><span>ACC</span><b id="st-acc">0%</b></div>
+    </div>
+
+    <div id="killfeed"></div>
+
+    <div id="announcer"><div id="ann-main"></div><div id="ann-sub"></div></div>
+
+    <div id="hud-bl">
+      <div id="powerups"></div>
+      <div class="vitals">
+        <div class="v-head"><span id="v-name">OPERATOR</span><span id="v-hp">100</span></div>
+        <div class="hp-bar">
+          <div id="hp-fill"></div>
+          <div id="os-fill"></div>
+          <div class="hp-ticks"><i></i><i></i><i></i></div>
+        </div>
+        <div class="v-sub"><span>VEST INTEGRITY</span><span id="v-regen"></span></div>
+      </div>
+    </div>
+
+    <div id="hud-bc">
+      <div class="heat">
+        <div class="heat-label"><span>LASER TEMP</span><span id="heat-state">NOMINAL</span></div>
+        <div class="heat-bar"><div id="heat-fill"></div></div>
+      </div>
+      <div class="abilities">
+        <div class="ab" id="ab-dash"><div class="ab-ring"></div><div class="ab-icon">&#10148;</div><div class="ab-key">SPACE</div><div class="ab-name">DASH</div></div>
+        <div class="ab" id="ab-charge"><div class="ab-ring"></div><div class="ab-icon">&#9889;</div><div class="ab-key">RMB</div><div class="ab-name">OVERCHARGE</div></div>
+      </div>
+    </div>
+
+    <div id="minimap-wrap"><canvas id="minimap"></canvas><div class="mm-label"><span>RADAR</span><span id="mm-map">FOUNDRY</span></div></div>
+
+    <div id="death-screen" class="hidden">
+      <div class="ds-title">VEST DEACTIVATED</div>
+      <div class="ds-by">TAGGED BY <span id="ds-killer"></span></div>
+      <div class="ds-timer">RE-ARMING <span id="ds-time">3.0</span></div>
+      <div class="ds-bar"><i id="ds-bar"></i></div>
+    </div>
+    <div id="fps"></div>
+  </div>
+
+  <div id="scoreboard" class="hidden"></div>
+  <div id="countdown" class="hidden"><div id="cd-num">3</div><div id="cd-sub">GET READY</div></div>
+
+  <!-- ================= MAIN MENU ================= -->
+  <div id="menu" class="screen">
+    <header class="menu-head">
+      <div class="logo">
+        <div class="logo-word" data-text="LASERZ">LASERZ</div>
+        <div class="logo-sub">NEON&nbsp;ARENA&nbsp;TAG&nbsp;&nbsp;//&nbsp;&nbsp;SEASON&nbsp;01</div>
+      </div>
+      <div class="head-actions">
+        <button class="icon-btn" data-open="how" title="How to play">?</button>
+        <button class="icon-btn" data-open="settings" title="Settings">&#9881;</button>
+      </div>
+    </header>
+
+    <main class="menu-grid">
+      <section class="panel operator">
+        <div class="panel-title"><span>OPERATOR</span><i></i></div>
+        <label class="field">
+          <span>CALLSIGN</span>
+          <input id="callsign" maxlength="12" spellcheck="false" autocomplete="off">
+        </label>
+        <div class="career">
+          <div class="career-row"><span>MATCHES</span><b id="car-matches">0</b></div>
+          <div class="career-row"><span>VICTORIES</span><b id="car-wins">0</b></div>
+          <div class="career-row"><span>TOTAL TAGS</span><b id="car-tags">0</b></div>
+          <div class="career-row"><span>BEST STREAK</span><b id="car-streak">0</b></div>
+          <div class="career-row"><span>RANK</span><b id="car-rank">RECRUIT</b></div>
+        </div>
+        <div class="rank-xp"><div class="rank-xp-bar"><i id="car-xp"></i></div><div class="rank-xp-label" id="car-xp-label">0 / 10 TAGS</div></div>
+        <div class="tip" id="menu-tip"></div>
+      </section>
+
+      <section class="panel setup">
+        <div class="panel-title"><span>MATCH SETUP</span><i></i></div>
+
+        <div class="group-label">GAME MODE</div>
+        <div class="cards" id="mode-cards">
+          <button class="card" data-mode="tdm">
+            <svg viewBox="0 0 40 40"><circle cx="13" cy="20" r="7"/><circle cx="27" cy="20" r="7"/><path d="M4 34h32"/></svg>
+            <b>TEAM TAG</b><small>Blue vs Red. First team to the tag limit wins.</small>
+          </button>
+          <button class="card" data-mode="ffa">
+            <svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="6"/><path d="M20 3v8M20 29v8M3 20h8M29 20h8"/></svg>
+            <b>FREE-FOR-ALL</b><small>Every operator for themselves. Trust nobody.</small>
+          </button>
+          <button class="card" data-mode="zone">
+            <svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="14" stroke-dasharray="4 3"/><circle cx="20" cy="20" r="4"/></svg>
+            <b>ZONE CONTROL</b><small>Hold the core uncontested to score points.</small>
+          </button>
+        </div>
+
+        <div class="group-label">ARENA</div>
+        <div class="cards maps" id="map-cards"></div>
+
+        <div class="row2">
+          <div>
+            <div class="group-label">BOT SKILL</div>
+            <div class="seg" id="diff-seg">
+              <button data-v="rookie">ROOKIE</button>
+              <button data-v="veteran">VETERAN</button>
+              <button data-v="elite">ELITE</button>
+              <button data-v="insane">INSANE</button>
+            </div>
+          </div>
+          <div>
+            <div class="group-label">MATCH LENGTH</div>
+            <div class="seg" id="time-seg">
+              <button data-v="3">3 MIN</button>
+              <button data-v="5">5 MIN</button>
+              <button data-v="8">8 MIN</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="group-label">OPERATORS IN ARENA <b id="bots-val">8</b></div>
+        <input type="range" id="bots" min="2" max="12" step="1" value="8" class="slider">
+        <div class="lineup" id="lineup"></div>
+      </section>
+    </main>
+
+    <div class="deploy-wrap">
+      <button id="deploy" class="deploy"><span>DEPLOY</span><i></i></button>
+      <div class="controls-hint">
+        <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> MOVE</span>
+        <span><kbd>MOUSE</kbd> AIM</span>
+        <span><kbd>LMB</kbd> FIRE</span>
+        <span><kbd>RMB</kbd> OVERCHARGE</span>
+        <span><kbd>SPACE</kbd> DASH</span>
+        <span><kbd>TAB</kbd> SCORES</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= PAUSE ================= -->
+  <div id="pause" class="screen hidden">
+    <div class="modal-card small">
+      <div class="modal-title">PAUSED</div>
+      <button class="btn primary" id="btn-resume">RESUME</button>
+      <button class="btn" data-open="settings">SETTINGS</button>
+      <button class="btn" data-open="how">HOW TO PLAY</button>
+      <button class="btn danger" id="btn-quit">ABANDON MATCH</button>
+    </div>
+  </div>
+
+  <!-- ================= RESULTS ================= -->
+  <div id="results" class="screen hidden">
+    <div class="res-wrap">
+      <div class="res-banner" id="res-banner">VICTORY</div>
+      <div class="res-sub" id="res-sub"></div>
+      <div class="res-score" id="res-score"></div>
+      <div class="res-cards" id="res-cards"></div>
+      <div class="res-table" id="res-table"></div>
+      <div class="res-actions">
+        <button class="btn primary" id="btn-rematch">REMATCH</button>
+        <button class="btn" id="btn-menu">MAIN MENU</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= MODALS ================= -->
+  <div id="settings" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-title">SETTINGS <button class="close" data-close>&times;</button></div>
+      <div class="set-grid">
+        <label>MASTER VOLUME<input type="range" class="slider" min="0" max="100" data-set="master"></label>
+        <label>EFFECTS<input type="range" class="slider" min="0" max="100" data-set="sfx"></label>
+        <label>MUSIC<input type="range" class="slider" min="0" max="100" data-set="music"></label>
+        <label class="toggle">SCREEN SHAKE<input type="checkbox" data-set="shake"><i></i></label>
+        <label class="toggle">VOICE ANNOUNCER<input type="checkbox" data-set="voice"><i></i></label>
+        <label class="toggle">BLOOM &amp; GLOW<input type="checkbox" data-set="bloom"><i></i></label>
+        <label class="toggle">SHOW FPS<input type="checkbox" data-set="fps"><i></i></label>
+      </div>
+    </div>
+  </div>
+
+  <div id="how" class="modal hidden">
+    <div class="modal-card wide">
+      <div class="modal-title">FIELD MANUAL <button class="close" data-close>&times;</button></div>
+      <div class="how-grid">
+        <div>
+          <h4>CONTROLS</h4>
+          <ul class="keys">
+            <li><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>Move</li>
+            <li><span><kbd>MOUSE</kbd></span>Aim</li>
+            <li><span><kbd>LMB</kbd></span>Fire laser (hold for auto)</li>
+            <li><span><kbd>RMB</kbd></span>Hold to overcharge, release to fire a piercing beam</li>
+            <li><span><kbd>SPACE</kbd>/<kbd>SHIFT</kbd></span>Dash</li>
+            <li><span><kbd>TAB</kbd></span>Scoreboard</li>
+            <li><span><kbd>ESC</kbd></span>Pause</li>
+          </ul>
+          <h4>THE RULES</h4>
+          <p>Your vest takes 4 hits. Get tagged and you're out for 3 seconds. Stay out of fire and the vest recharges.</p>
+          <p>Every shot heats your laser. Hit <b class="c-amber">100°</b> and it locks until it cools, so fire in bursts.</p>
+        </div>
+        <div>
+          <h4>POWER-UPS</h4>
+          <ul class="pups">
+            <li><i style="--c:#ffb627">R</i><div><b>RAPID</b>Double fire rate, zero heat.</div></li>
+            <li><i style="--c:#7cf8ff">S</i><div><b>OVERSHIELD</b>+50 armor on top of your vest.</div></li>
+            <li><i style="--c:#b6ff3b">B</i><div><b>RICOCHET</b>Beams bounce off every wall.</div></li>
+            <li><i style="--c:#ff5ce1">H</i><div><b>HASTE</b>40% faster, shorter dash cooldown.</div></li>
+          </ul>
+          <h4>PRO TIPS</h4>
+          <p><b class="c-cyan">Mirror walls</b> (the bright, hatched ones) reflect every laser. Bounce shots around corners for a <b>BANK SHOT</b>.</p>
+          <p>A full overcharge tags in one hit and goes through every operator in its path.</p>
+          <p>Enemies show up on radar while they fire. Quiet players stay hidden.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+
+  <script src="js/audio.js"></script>
+  <script src="js/maps.js"></script>
+  <script src="js/game.js"></script>
+  <script src="js/ui.js"></script>
+</body>
+</html>

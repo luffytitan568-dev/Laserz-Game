@@ -1,0 +1,1151 @@
+'use strict';
+/* =====================================================================
+ *  LASERZ — core engine: simulation, AI, rendering
+ * ===================================================================== */
+
+const TAU = Math.PI * 2;
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const lerp = (a, b, t) => a + (b - a) * t;
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = arr => arr[(Math.random() * arr.length) | 0];
+const d2 = (ax, ay, bx, by) => { const dx = ax - bx, dy = ay - by; return dx * dx + dy * dy; };
+const angDiff = (a, b) => { let d = b - a; while (d > Math.PI) d -= TAU; while (d < -Math.PI) d += TAU; return d; };
+
+const CFG = {
+  PR: 16, SPEED: 250, ACCEL: 14,
+  DASH_SPEED: 980, DASH_TIME: 0.14, DASH_CD: 2.2,
+  FIRE_INT: 0.17, RAPID_INT: 0.085, DMG: 25,
+  HEAT_SHOT: 13, HEAT_COOL: 50, OVERHEAT_COOL: 62, HEAT_DELAY: 0.28,
+  CHARGE_TIME: 0.85, CHARGE_HEAT: 32,
+  RESPAWN: 3, SPAWN_PROT: 1.6, REGEN_DELAY: 3.5, REGEN_RATE: 32,
+  BEAM_LEN: 1700, PAD_RESPAWN: 14, OVERSHIELD: 50,
+  POWER_DUR: { rapid: 8, rico: 10, haste: 8 },
+};
+
+const TEAM_COLORS = ['#27e8ff', '#ff2d6f'];
+const TEAM_NAMES = ['BLUE', 'RED'];
+const FFA_COLORS = ['#27e8ff', '#ff2d6f', '#b6ff3b', '#ffb627', '#b56bff', '#ff6b3d', '#3dffb0', '#ffe93d', '#ff5ce1', '#5c8bff', '#ff9d9d', '#9dfff0'];
+const BOT_NAMES = ['VIPER', 'NOVA', 'GLITCH', 'ZERO', 'PHANTOM', 'BLAZE', 'RAZOR', 'ECHO', 'KRYPT', 'VOLT', 'HEX', 'ORBIT', 'PULSE', 'SPECTRE', 'JINX', 'NYX', 'RIFT', 'CIPHER', 'FLUX', 'ONYX', 'SABLE', 'TALON', 'WRAITH', 'QUASAR'];
+const POWERS = {
+  rapid: { label: 'RAPID', color: '#ffb627', glyph: 'R' },
+  shield: { label: 'OVERSHIELD', color: '#7cf8ff', glyph: 'S' },
+  rico: { label: 'RICOCHET', color: '#b6ff3b', glyph: 'B' },
+  haste: { label: 'HASTE', color: '#ff5ce1', glyph: 'H' },
+};
+const DIFF = {
+  rookie:  { aimErr: 0.17, reaction: 0.6,  turn: 5,  lag: 0.22, dash: 0.12, heatLimit: 65, charge: 0.04, strafe: 0.5 },
+  veteran: { aimErr: 0.09, reaction: 0.38, turn: 8,  lag: 0.14, dash: 0.3,  heatLimit: 78, charge: 0.12, strafe: 0.8 },
+  elite:   { aimErr: 0.05, reaction: 0.24, turn: 12, lag: 0.08, dash: 0.5,  heatLimit: 86, charge: 0.2,  strafe: 1 },
+  insane:  { aimErr: 0.022, reaction: 0.13, turn: 18, lag: 0.03, dash: 0.7, heatLimit: 90, charge: 0.28, strafe: 1 },
+};
+const MODES = {
+  tdm:  { name: 'TEAM TAG', limit: 50, teams: true },
+  ffa:  { name: 'FREE-FOR-ALL', limit: 20, teams: false },
+  zone: { name: 'ZONE CONTROL', limit: 120, teams: true },
+};
+
+/* ---------------------------- input ---------------------------- */
+const Input = { keys: {}, mx: innerWidth / 2, my: innerHeight / 2, lmb: false, rmb: false, dash: false };
+
+/* ---------------------------- geometry ---------------------------- */
+function rayRect(ox, oy, dx, dy, r) {
+  let tmin = -Infinity, tmax = Infinity, nx = 0, ny = 0;
+  if (Math.abs(dx) < 1e-9) { if (ox < r.x || ox > r.x + r.w) return null; }
+  else {
+    let t1 = (r.x - ox) / dx, t2 = (r.x + r.w - ox) / dx, n = -1;
+    if (t1 > t2) { const t = t1; t1 = t2; t2 = t; n = 1; }
+    if (t1 > tmin) { tmin = t1; nx = n; ny = 0; }
+    if (t2 < tmax) tmax = t2;
+  }
+  if (Math.abs(dy) < 1e-9) { if (oy < r.y || oy > r.y + r.h) return null; }
+  else {
+    let t1 = (r.y - oy) / dy, t2 = (r.y + r.h - oy) / dy, n = -1;
+    if (t1 > t2) { const t = t1; t1 = t2; t2 = t; n = 1; }
+    if (t1 > tmin) { tmin = t1; nx = 0; ny = n; }
+    if (t2 < tmax) tmax = t2;
+  }
+  if (tmax < tmin || tmax < 0 || tmin < 1e-4) return null;
+  return { t: tmin, nx, ny };
+}
+function rayCircle(ox, oy, dx, dy, cx, cy, r) {
+  const fx = ox - cx, fy = oy - cy;
+  const b = fx * dx + fy * dy, c = fx * fx + fy * fy - r * r;
+  const disc = b * b - c;
+  if (disc < 0) return -1;
+  const s = Math.sqrt(disc);
+  let t = -b - s;
+  if (t < 0) t = -b + s;
+  return t < 0 ? -1 : t;
+}
+function segBlocked(ax, ay, bx, by, pad) {
+  const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy);
+  if (len < 1e-6) return false;
+  const ux = dx / len, uy = dy / len;
+  for (const w of G.walls) {
+    const r = pad ? { x: w.x - pad, y: w.y - pad, w: w.w + pad * 2, h: w.h + pad * 2 } : w;
+    if (ax > r.x && ax < r.x + r.w && ay > r.y && ay < r.y + r.h) return true;
+    const h = rayRect(ax, ay, ux, uy, r);
+    if (h && h.t < len) return true;
+  }
+  return false;
+}
+function pointInWall(x, y, pad) {
+  for (const w of G.walls) if (x > w.x - pad && x < w.x + w.w + pad && y > w.y - pad && y < w.y + w.h + pad) return true;
+  return false;
+}
+
+/* ---------------------------- pathfinding grid ---------------------------- */
+const Nav = {
+  CS: 40, cols: 0, rows: 0, blocked: null,
+  build() {
+    this.cols = Math.ceil(G.map.W / this.CS); this.rows = Math.ceil(G.map.H / this.CS);
+    this.blocked = new Uint8Array(this.cols * this.rows);
+    for (let j = 0; j < this.rows; j++)
+      for (let i = 0; i < this.cols; i++)
+        this.blocked[j * this.cols + i] = pointInWall((i + 0.5) * this.CS, (j + 0.5) * this.CS, CFG.PR + 6) ? 1 : 0;
+  },
+  cellOf(x, y) { return [clamp((x / this.CS) | 0, 0, this.cols - 1), clamp((y / this.CS) | 0, 0, this.rows - 1)]; },
+  nearestFree(i, j) {
+    if (!this.blocked[j * this.cols + i]) return [i, j];
+    for (let r = 1; r < 8; r++)
+      for (let dj = -r; dj <= r; dj++)
+        for (let di = -r; di <= r; di++) {
+          const ni = i + di, nj = j + dj;
+          if (ni >= 0 && nj >= 0 && ni < this.cols && nj < this.rows && !this.blocked[nj * this.cols + ni]) return [ni, nj];
+        }
+    return [i, j];
+  },
+  find(sx, sy, tx, ty) {
+    const C = this.cols, R = this.rows, CS = this.CS;
+    let [si, sj] = this.nearestFree(...this.cellOf(sx, sy));
+    let [ti, tj] = this.nearestFree(...this.cellOf(tx, ty));
+    const start = sj * C + si, goal = tj * C + ti;
+    if (start === goal) return [{ x: tx, y: ty }];
+    const N = C * R;
+    const g = new Float32Array(N).fill(Infinity), came = new Int32Array(N).fill(-1), closed = new Uint8Array(N);
+    const heap = [];
+    const h = (i, j) => { const dx = Math.abs(i - ti), dy = Math.abs(j - tj); return (dx + dy) + (1.4142 - 2) * Math.min(dx, dy); };
+    const push = (n, f) => { heap.push([f, n]); let k = heap.length - 1; while (k > 0) { const p = (k - 1) >> 1; if (heap[p][0] <= heap[k][0]) break; [heap[p], heap[k]] = [heap[k], heap[p]]; k = p; } };
+    const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let k = 0; for (;;) { const l = 2 * k + 1, r = l + 1; let m = k; if (l < heap.length && heap[l][0] < heap[m][0]) m = l; if (r < heap.length && heap[r][0] < heap[m][0]) m = r; if (m === k) break; [heap[m], heap[k]] = [heap[k], heap[m]]; k = m; } } return top; };
+    g[start] = 0; push(start, h(si, sj));
+    let iter = 0;
+    while (heap.length && iter++ < 4000) {
+      const [, cur] = pop();
+      if (cur === goal) break;
+      if (closed[cur]) continue;
+      closed[cur] = 1;
+      const ci = cur % C, cj = (cur / C) | 0;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
+        if (!di && !dj) continue;
+        const ni = ci + di, nj = cj + dj;
+        if (ni < 0 || nj < 0 || ni >= C || nj >= R) continue;
+        const n = nj * C + ni;
+        if (this.blocked[n] || closed[n]) continue;
+        if (di && dj && (this.blocked[cj * C + ni] || this.blocked[nj * C + ci])) continue;
+        const ng = g[cur] + (di && dj ? 1.4142 : 1);
+        if (ng < g[n]) { g[n] = ng; came[n] = cur; push(n, ng + h(ni, nj)); }
+      }
+    }
+    if (came[goal] === -1) return null;
+    const path = [];
+    for (let n = goal; n !== start && n !== -1; n = came[n]) path.push({ x: (n % C + 0.5) * CS, y: (((n / C) | 0) + 0.5) * CS });
+    path.reverse();
+    path[path.length - 1] = { x: tx, y: ty };
+    return path;
+  },
+};
+
+/* ---------------------------- game state ---------------------------- */
+const G = {
+  state: 'idle', attract: false, cfg: null, map: null, walls: [], players: [], beams: [], parts: [], texts: [], pads: [],
+  time: 0, timeLeft: 0, teamScore: [0, 0], human: null, cam: { x: 1200, y: 800, zoom: 1, shake: 0, follow: null, followT: 0 },
+  hitmarker: 0, hitmarkerKill: false, dmgInd: [], slowmo: 0, countdown: 0, firstBlood: false, zoneOwner: -1, zoneContested: false,
+  lastKillerOfHuman: null, matchTime: 0, settings: { shake: true, bloom: true, fps: false }, listeners: {},
+};
+G.on = (ev, fn) => { (G.listeners[ev] = G.listeners[ev] || []).push(fn); };
+G.emit = (ev, ...a) => { (G.listeners[ev] || []).forEach(fn => fn(...a)); };
+
+function isEnemy(a, b) { return a !== b && (G.cfg.mode === 'ffa' || a.team !== b.team); }
+
+function makePlayer(name, team, color, isBot, diff) {
+  return {
+    id: G.players.length, name, team, color, isBot, diff: DIFF[diff] || DIFF.veteran,
+    x: 0, y: 0, vx: 0, vy: 0, r: CFG.PR, angle: 0,
+    hp: 100, overshield: 0, alive: false, respawnT: 0, spawnProt: 0,
+    heat: 0, overheated: false, fireCd: 0, charge: 0, charging: false, dashCd: 0, dashT: 0,
+    power: { rapid: 0, rico: 0, haste: 0 }, lastHurt: -99, lastFired: -99, recoil: 0, hurtFlash: 0,
+    input: { x: 0, y: 0 }, wantFire: false, wantCharge: false, wantDash: false,
+    tags: 0, deaths: 0, assists: 0, shots: 0, hitsLanded: 0, streak: 0, bestStreak: 0, zoneTime: 0,
+    multiCount: 0, multiT: 0, damagers: new Map(), lastKiller: null,
+    ai: isBot ? { thinkT: Math.random() * 0.3, target: null, reaction: 0, path: null, pathT: 0, goal: null, strafe: 1, strafeT: 0, noise: 0, noiseT: 0, lastSeen: null, lastSeenT: -99, wantChargeT: 0, chargeHold: 0, role: Math.random(), stuckT: 0, lx: 0, ly: 0 } : null,
+  };
+}
+
+function startMatch(cfg, attract) {
+  G.cfg = cfg; G.attract = !!attract;
+  G.map = buildMap(cfg.map);
+  G.walls = G.map.walls;
+  Nav.build();
+  G.players = []; G.beams = []; G.parts = []; G.texts = []; G.dmgInd = [];
+  G.pads = G.map.pads.map((p, i) => ({ x: p.x, y: p.y, type: pick(Object.keys(POWERS)), active: i % 2 === 0 || Math.random() < 0.5, t: rand(4, 10), bob: Math.random() * TAU }));
+  G.teamScore = [0, 0]; G.time = 0; G.matchTime = 0; G.firstBlood = false; G.zoneOwner = -1; G.zoneContested = false;
+  G.timeLeft = cfg.minutes * 60; G.slowmo = 0; G.hitmarker = 0; G.lastKillerOfHuman = null;
+  const mode = MODES[cfg.mode];
+  G.limit = mode.limit;
+  const names = BOT_NAMES.slice().sort(() => Math.random() - 0.5);
+  const total = cfg.players;
+  G.human = null;
+  for (let i = 0; i < total; i++) {
+    const isHuman = !attract && i === 0;
+    const team = mode.teams ? (i % 2) : i;
+    const color = mode.teams ? TEAM_COLORS[team] : FFA_COLORS[i % FFA_COLORS.length];
+    const p = makePlayer(isHuman ? cfg.callsign : names[i % names.length], team, color, !isHuman, cfg.diff);
+    G.players.push(p);
+    if (isHuman) G.human = p;
+  }
+  for (const p of G.players) spawnPlayer(p, true);
+  G.cam.follow = G.human || G.players[0];
+  G.cam.x = G.cam.follow.x; G.cam.y = G.cam.follow.y;
+  G.state = attract ? 'playing' : 'countdown';
+  G.countdown = attract ? 0 : 3;
+  G.emit('start');
+}
+
+function spawnPoints(p) {
+  if (G.cfg.mode === 'ffa') return G.map.spawns[0].concat(G.map.spawns[1]);
+  return G.map.spawns[p.team];
+}
+function spawnPlayer(p, initial) {
+  const pts = spawnPoints(p);
+  let best = pts[0], bestScore = -Infinity;
+  const used = new Set();
+  if (initial) for (const o of G.players) if (o.alive) used.add(o.spawnKey);
+  pts.forEach((s, idx) => {
+    let minD = Infinity;
+    for (const o of G.players) if (o.alive && isEnemy(p, o)) minD = Math.min(minD, d2(s.x, s.y, o.x, o.y));
+    let score = (minD === Infinity ? 1e9 : minD) + Math.random() * 40000;
+    if (used.has(idx)) score -= 1e12;
+    if (score > bestScore) { bestScore = score; best = s; p.spawnKey = idx; }
+  });
+  p.x = best.x + rand(-6, 6); p.y = best.y + rand(-6, 6);
+  p.vx = p.vy = 0; p.hp = 100; p.overshield = 0; p.alive = true; p.spawnProt = initial ? 0 : CFG.SPAWN_PROT;
+  p.heat = 0; p.overheated = false; p.charge = 0; p.charging = false; p.dashCd = 0; p.dashT = 0;
+  p.power = { rapid: 0, rico: 0, haste: 0 }; p.damagers.clear(); p.streak = 0;
+  const cx = G.map.W / 2;
+  p.angle = p.x < cx ? 0 : Math.PI;
+  if (G.cfg.mode === 'ffa') p.angle = Math.atan2(G.map.H / 2 - p.y, cx - p.x);
+  if (p.ai) { p.ai.path = null; p.ai.target = null; p.ai.goal = null; }
+  if (!initial) { ring(p.x, p.y, p.color, 60, 0.5); sparks(p.x, p.y, p.color, 14, 220); }
+}
+
+/* ---------------------------- effects ---------------------------- */
+function sparks(x, y, color, n, speed, life = 0.5) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * TAU, s = speed * (0.3 + Math.random());
+    G.parts.push({ k: 's', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: life * rand(0.5, 1), max: life, size: rand(1.5, 3), color });
+  }
+}
+function ring(x, y, color, radius, life = 0.4, width = 3) { G.parts.push({ k: 'r', x, y, life, max: life, radius, color, width }); }
+function glowPuff(x, y, color, size, life = 0.3) { G.parts.push({ k: 'g', x, y, life, max: life, size, color }); }
+function floatText(x, y, text, color, size = 14) { G.texts.push({ x, y, text, color, size, life: 0.9, max: 0.9 }); }
+function shake(amount) { if (G.settings.shake) G.cam.shake = Math.min(24, G.cam.shake + amount); }
+function audioFor(x, y) {
+  const f = G.cam.follow || { x: G.cam.x, y: G.cam.y };
+  const d = Math.hypot(x - f.x, y - f.y);
+  return { v: clamp(1 - d / 1500, 0, 1) * (G.attract ? 0.3 : 1), pan: clamp((x - G.cam.x) / 900, -1, 1) };
+}
+
+/* ---------------------------- lasers ---------------------------- */
+function traceBeam(shooter, ox, oy, ang, pierce, rico) {
+  let dx = Math.cos(ang), dy = Math.sin(ang);
+  let remaining = CFG.BEAM_LEN, bounces = 0;
+  const maxBounce = rico ? 4 : 3;
+  const segs = [], hits = [], hitSet = new Set(), bouncePts = [];
+  for (let iter = 0; iter < 8; iter++) {
+    let best = remaining, bn = null, bw = null;
+    for (const w of G.walls) {
+      const h = rayRect(ox, oy, dx, dy, w);
+      if (h && h.t < best) { best = h.t; bn = h; bw = w; }
+    }
+    let nearestP = null, nearestT = best;
+    for (const p of G.players) {
+      if (!p.alive || !isEnemy(shooter, p) || hitSet.has(p)) continue;
+      const t = rayCircle(ox, oy, dx, dy, p.x, p.y, p.r + 1);
+      if (t < 0 || t >= best) continue;
+      if (pierce) { hitSet.add(p); hits.push({ p, x: ox + dx * t, y: oy + dy * t, bounces }); }
+      else if (t < nearestT) { nearestT = t; nearestP = p; }
+    }
+    if (nearestP) {
+      const ex = ox + dx * nearestT, ey = oy + dy * nearestT;
+      segs.push([ox, oy, ex, ey]);
+      hits.push({ p: nearestP, x: ex, y: ey, bounces });
+      return { segs, hits, bouncePts, end: { x: ex, y: ey, hitPlayer: true } };
+    }
+    const ex = ox + dx * best, ey = oy + dy * best;
+    segs.push([ox, oy, ex, ey]);
+    if (bn && (bw.mirror || rico) && bounces < maxBounce) {
+      if (bn.nx) dx = -dx; else dy = -dy;
+      ox = ex + bn.nx * 0.6; oy = ey + bn.ny * 0.6;
+      remaining -= best; bounces++;
+      bouncePts.push({ x: ex, y: ey, mirror: bw.mirror });
+      if (remaining < 10) break;
+      continue;
+    }
+    return { segs, hits, bouncePts, end: { x: ex, y: ey, nx: bn ? bn.nx : 0, ny: bn ? bn.ny : 0 } };
+  }
+  const last = segs[segs.length - 1];
+  return { segs, hits, bouncePts, end: { x: last[2], y: last[3] } };
+}
+
+function fireBeam(p, charged, chargeAmt) {
+  const ang = p.angle;
+  const res = traceBeam(p, p.x, p.y, ang, charged, p.power.rico > 0);
+  const muzzle = p.r + 12;
+  const s0 = res.segs[0];
+  const l0 = Math.hypot(s0[2] - s0[0], s0[3] - s0[1]);
+  if (l0 > muzzle) { s0[0] += Math.cos(ang) * muzzle; s0[1] += Math.sin(ang) * muzzle; }
+  const color = p.color;
+  const width = charged ? 4 + chargeAmt * 6 : 2.4;
+  G.beams.push({ segs: res.segs, color, width, life: charged ? 0.4 : 0.14, max: charged ? 0.4 : 0.14, charged });
+  glowPuff(s0[0], s0[1], color, charged ? 60 : 30, 0.12);
+  for (const b of res.bouncePts) { glowPuff(b.x, b.y, '#ffffff', 26, 0.2); sparks(b.x, b.y, color, 4, 160, 0.25); }
+  if (!res.end.hitPlayer) { sparks(res.end.x, res.end.y, color, charged ? 12 : 5, 200, 0.3); glowPuff(res.end.x, res.end.y, color, charged ? 40 : 18, 0.15); }
+  p.shots++; p.lastFired = G.time; p.recoil = 1;
+  const a = audioFor(p.x, p.y);
+  if (charged) { Sound.sfx.charged(a.v, a.pan); if (p === G.cam.follow) shake(6 + chargeAmt * 6); }
+  else Sound.sfx.shoot(a.v * (p === G.cam.follow ? 1 : 0.55), a.pan, p === G.cam.follow ? 1 : 0.9 + (p.id % 5) * 0.04);
+
+  if (res.hits.length) p.hitsLanded++;
+  const dmg = charged ? 35 + 65 * chargeAmt : CFG.DMG;
+  for (const h of res.hits) {
+    sparks(h.x, h.y, h.p.color, charged ? 18 : 9, 260, 0.4);
+    sparks(h.x, h.y, '#ffffff', 4, 180, 0.2);
+    damage(h.p, dmg, p, { charged, bounces: h.bounces, fromX: p.x, fromY: p.y });
+  }
+}
+
+function damage(v, amount, by, info) {
+  if (!v.alive || v.spawnProt > 0) return;
+  let dmg = amount;
+  if (v.overshield > 0) { const a = Math.min(v.overshield, dmg); v.overshield -= a; dmg -= a; }
+  v.hp -= dmg;
+  v.lastHurt = G.time; v.hurtFlash = 1;
+  v.damagers.set(by, G.time);
+  const a = audioFor(v.x, v.y);
+  if (v === G.human) {
+    Sound.sfx.hurt(); shake(5);
+    G.dmgInd.push({ ang: Math.atan2(info.fromY - v.y, info.fromX - v.x), t: 1 });
+    G.emit('hurt');
+  } else Sound.sfx.hit(a.v * 0.7, a.pan);
+  if (by === G.human) {
+    G.hitmarker = 0.22; G.hitmarkerKill = v.hp <= 0; Sound.sfx.hitmark();
+    floatText(v.x + rand(-10, 10), v.y - 26, '-' + Math.round(amount), info.charged ? '#ffb627' : '#ffffff', info.charged ? 18 : 14);
+  }
+  if (v.ai && by) { v.ai.target = v.ai.target && v.ai.target.alive ? v.ai.target : by; v.ai.reaction = Math.min(v.ai.reaction, 0.15); }
+  if (v.hp <= 0) tagOut(v, by, info);
+}
+
+function tagOut(v, by, info) {
+  v.alive = false; v.hp = 0; v.respawnT = CFG.RESPAWN; v.deaths++; v.charging = false; v.charge = 0;
+  if (v === G.human) Sound.chargeStop();
+  const lostStreak = v.streak;
+  v.streak = 0; v.lastKiller = by;
+  // explosion
+  ring(v.x, v.y, v.color, 90, 0.5, 4); ring(v.x, v.y, '#ffffff', 50, 0.3, 2);
+  sparks(v.x, v.y, v.color, 40, 420, 0.8); sparks(v.x, v.y, '#ffffff', 12, 300, 0.4);
+  glowPuff(v.x, v.y, v.color, 140, 0.4);
+  const a = audioFor(v.x, v.y);
+  if (v === G.cam.follow || by === G.cam.follow) shake(10);
+  const tags = [];
+  if (by) {
+    by.tags++; by.streak++; by.bestStreak = Math.max(by.bestStreak, by.streak);
+    if (G.time - by.multiT < 3.5) by.multiCount++; else by.multiCount = 1;
+    by.multiT = G.time;
+    if (G.cfg.mode === 'tdm') G.teamScore[by.team]++;
+    for (const [p, t] of v.damagers) if (p !== by && G.time - t < 5 && isEnemy(p, v)) p.assists++;
+    if (info.bounces > 0) tags.push('BANK SHOT');
+    if (Math.hypot(v.x - by.x, v.y - by.y) > 850) tags.push('LONG SHOT');
+    if (by.lastKiller === v) { tags.push('REVENGE'); by.lastKiller = null; }
+    if (lostStreak >= 5) tags.push('SHUTDOWN');
+    if (!G.firstBlood) { G.firstBlood = true; tags.unshift('FIRST TAG'); }
+    if (by === G.human) Sound.sfx.tag();
+    else if (v !== G.human) Sound.sfx.tagFar(a.v, a.pan);
+  }
+  if (v === G.human) { Sound.sfx.tagged(); G.lastKillerOfHuman = by; }
+  G.emit('tag', { victim: v, by, info, tags });
+  checkWin();
+}
+
+/* ---------------------------- player update ---------------------------- */
+function updatePlayer(p, dt) {
+  if (!p.alive) {
+    p.respawnT -= dt;
+    if (p.respawnT <= 0 && G.state === 'playing') spawnPlayer(p, false);
+    return;
+  }
+  p.spawnProt = Math.max(0, p.spawnProt - dt);
+  p.dashCd = Math.max(0, p.dashCd - dt);
+  p.fireCd = Math.max(0, p.fireCd - dt);
+  p.recoil = Math.max(0, p.recoil - dt * 8);
+  p.hurtFlash = Math.max(0, p.hurtFlash - dt * 5);
+  for (const k in p.power) p.power[k] = Math.max(0, p.power[k] - dt);
+
+  // heat
+  if (p.overheated) {
+    p.heat -= CFG.OVERHEAT_COOL * dt;
+    if (p.heat <= 0) { p.heat = 0; p.overheated = false; if (p === G.human) Sound.sfx.cooled(); }
+  } else if (G.time - p.lastFired > CFG.HEAT_DELAY && !p.charging) p.heat = Math.max(0, p.heat - CFG.HEAT_COOL * dt);
+
+  // vest regen
+  if (G.time - p.lastHurt > CFG.REGEN_DELAY && p.hp < 100) p.hp = Math.min(100, p.hp + CFG.REGEN_RATE * dt);
+
+  const canAct = G.state === 'playing';
+  // movement
+  const haste = p.power.haste > 0;
+  const speed = CFG.SPEED * (haste ? 1.4 : 1) * (p.charging ? 0.55 : 1);
+  let ix = canAct ? p.input.x : 0, iy = canAct ? p.input.y : 0;
+  if (p.dashT > 0) {
+    p.dashT -= dt;
+    if (Math.random() < 0.9) G.parts.push({ k: 'ghost', x: p.x, y: p.y, angle: p.angle, color: p.color, life: 0.25, max: 0.25 });
+  } else {
+    const k = Math.min(1, CFG.ACCEL * dt);
+    p.vx = lerp(p.vx, ix * speed, k); p.vy = lerp(p.vy, iy * speed, k);
+  }
+  if (p.wantDash && canAct && p.dashCd <= 0 && p.dashT <= 0) {
+    let dx = ix, dy = iy;
+    if (!dx && !dy) { dx = Math.cos(p.angle); dy = Math.sin(p.angle); }
+    const l = Math.hypot(dx, dy); dx /= l; dy /= l;
+    p.vx = dx * CFG.DASH_SPEED; p.vy = dy * CFG.DASH_SPEED;
+    p.dashT = CFG.DASH_TIME; p.dashCd = CFG.DASH_CD * (haste ? 0.55 : 1);
+    const a = audioFor(p.x, p.y); Sound.sfx.dash(a.v, a.pan);
+    ring(p.x, p.y, p.color, 34, 0.25, 2);
+  }
+  p.wantDash = false;
+  p.x += p.vx * dt; p.y += p.vy * dt;
+  collideWalls(p);
+
+  // pads
+  for (const pad of G.pads) {
+    if (pad.active && d2(p.x, p.y, pad.x, pad.y) < (p.r + 22) ** 2) grabPower(p, pad);
+  }
+
+  if (!canAct) { p.charging = false; p.charge = 0; return; }
+
+  // weapons
+  const rapid = p.power.rapid > 0;
+  if (p.wantCharge && !p.overheated) {
+    if (!p.charging) { p.charging = true; p.charge = 0; if (p === G.human) Sound.chargeStart(); }
+    p.charge = Math.min(1, p.charge + dt / CFG.CHARGE_TIME);
+    if (p === G.human) Sound.chargeUpdate(p.charge);
+  } else if (p.charging) {
+    p.charging = false;
+    if (p === G.human) Sound.chargeStop();
+    if (p.charge >= 0.25 && !p.overheated) {
+      const c = p.charge;
+      fireBeam(p, true, c);
+      p.vx -= Math.cos(p.angle) * 260 * c; p.vy -= Math.sin(p.angle) * 260 * c;
+      if (!rapid) addHeat(p, CFG.CHARGE_HEAT * (0.5 + c * 0.5));
+      p.fireCd = 0.3;
+    }
+    p.charge = 0;
+  }
+  if (p.wantFire && !p.charging && !p.overheated && p.fireCd <= 0) {
+    p.fireCd = rapid ? CFG.RAPID_INT : CFG.FIRE_INT;
+    fireBeam(p, false, 0);
+    if (!rapid) addHeat(p, CFG.HEAT_SHOT);
+  }
+}
+function addHeat(p, h) {
+  p.heat += h;
+  if (p.heat >= 100) {
+    p.heat = 100; p.overheated = true; p.charging = false; p.charge = 0;
+    if (p === G.human) { Sound.chargeStop(); Sound.sfx.overheat(); }
+    sparks(p.x, p.y, '#ffb627', 8, 120, 0.4);
+  }
+}
+function grabPower(p, pad) {
+  pad.active = false; pad.t = CFG.PAD_RESPAWN;
+  const t = pad.type;
+  if (t === 'shield') p.overshield = CFG.OVERSHIELD;
+  else p.power[t] = CFG.POWER_DUR[t];
+  if (t === 'rapid') { p.heat = 0; p.overheated = false; }
+  ring(pad.x, pad.y, POWERS[t].color, 70, 0.5, 3);
+  sparks(pad.x, pad.y, POWERS[t].color, 20, 250, 0.5);
+  if (p === G.human) { Sound.sfx.power(); G.emit('power', t); }
+  pad.type = pick(Object.keys(POWERS));
+}
+function collideWalls(p) {
+  for (let pass = 0; pass < 2; pass++) {
+    for (const w of G.walls) {
+      const cx = clamp(p.x, w.x, w.x + w.w), cy = clamp(p.y, w.y, w.y + w.h);
+      let dx = p.x - cx, dy = p.y - cy;
+      const dd = dx * dx + dy * dy;
+      if (dd >= p.r * p.r) continue;
+      if (dd > 1e-6) {
+        const d = Math.sqrt(dd), push = p.r - d;
+        dx /= d; dy /= d;
+        p.x += dx * push; p.y += dy * push;
+        const vn = p.vx * dx + p.vy * dy;
+        if (vn < 0) { p.vx -= vn * dx; p.vy -= vn * dy; }
+      } else {
+        const l = p.x - w.x, r = w.x + w.w - p.x, t = p.y - w.y, b = w.y + w.h - p.y;
+        const m = Math.min(l, r, t, b);
+        if (m === l) p.x = w.x - p.r; else if (m === r) p.x = w.x + w.w + p.r;
+        else if (m === t) p.y = w.y - p.r; else p.y = w.y + w.h + p.r;
+      }
+    }
+  }
+}
+function collidePlayers() {
+  const ps = G.players;
+  for (let i = 0; i < ps.length; i++) {
+    const a = ps[i]; if (!a.alive) continue;
+    for (let j = i + 1; j < ps.length; j++) {
+      const b = ps[j]; if (!b.alive) continue;
+      const dx = b.x - a.x, dy = b.y - a.y, dd = dx * dx + dy * dy, min = a.r + b.r;
+      if (dd < min * min && dd > 1e-6) {
+        const d = Math.sqrt(dd), push = (min - d) / 2, nx = dx / d, ny = dy / d;
+        a.x -= nx * push; a.y -= ny * push; b.x += nx * push; b.y += ny * push;
+      }
+    }
+  }
+}
+
+/* ---------------------------- AI ---------------------------- */
+function canSee(a, b) { return !segBlocked(a.x, a.y, b.x, b.y, 0); }
+
+function botThink(b) {
+  const ai = b.ai, D = b.diff;
+  // target acquisition
+  let best = null, bd = 1250 * 1250;
+  for (const p of G.players) {
+    if (!p.alive || !isEnemy(b, p)) continue;
+    const dd = d2(b.x, b.y, p.x, p.y);
+    const score = dd * (p === ai.target ? 0.6 : 1) * (p.spawnProt > 0 ? 3 : 1);
+    if (score < bd && canSee(b, p)) { bd = score; best = p; }
+  }
+  if (best && best !== ai.target) { ai.reaction = D.reaction * rand(0.8, 1.3); }
+  ai.target = best;
+  if (best) { ai.lastSeen = { x: best.x, y: best.y }; ai.lastSeenT = G.time; }
+
+  // goal selection
+  let goal = null;
+  const zoneMode = G.cfg.mode === 'zone';
+  const z = G.map.zone;
+  if (!best || b.hp < 40) {
+    // hunt power-ups nearby
+    let bp = null, bpd = (b.hp < 50 ? 900 : 650) ** 2;
+    for (const pad of G.pads) {
+      if (!pad.active) continue;
+      const dd = d2(b.x, b.y, pad.x, pad.y);
+      if (dd < bpd) { bpd = dd; bp = pad; }
+    }
+    if (bp) goal = { x: bp.x, y: bp.y };
+  }
+  if (!goal && zoneMode && ai.role < 0.8) {
+    if (!ai.zonePt || d2(b.x, b.y, ai.zonePt.x, ai.zonePt.y) < 40 * 40 || Math.random() < 0.05) {
+      const a = Math.random() * TAU, r = Math.random() * z.r * 0.8;
+      let zx = z.x + Math.cos(a) * r, zy = z.y + Math.sin(a) * r;
+      if (pointInWall(zx, zy, CFG.PR + 4)) { zx = z.x + Math.cos(a) * z.r * 0.75; zy = z.y + Math.sin(a) * z.r * 0.75; }
+      ai.zonePt = { x: zx, y: zy };
+    }
+    goal = ai.zonePt;
+  }
+  if (!goal && best) {
+    const dist = Math.sqrt(d2(b.x, b.y, best.x, best.y));
+    if (dist > 520) goal = { x: best.x, y: best.y };
+  }
+  if (!goal && !best && ai.lastSeen && G.time - ai.lastSeenT < 4) goal = ai.lastSeen;
+  if (!goal && !best) {
+    // hunt: head for the nearest enemy (radar sense) with some wandering
+    let tgt = null, td = Infinity;
+    for (const p of G.players) if (p.alive && isEnemy(b, p)) { const dd = d2(b.x, b.y, p.x, p.y); if (dd < td) { td = dd; tgt = p; } }
+    if (tgt && ai.role > 0.15) goal = { x: tgt.x + rand(-150, 150), y: tgt.y + rand(-150, 150) };
+    else if (!ai.goal || d2(b.x, b.y, ai.goal.x, ai.goal.y) < 60 * 60) goal = { x: rand(120, G.map.W - 120), y: rand(120, G.map.H - 120) };
+    else goal = ai.goal;
+  }
+  if (goal) {
+    const changed = !ai.goal || d2(goal.x, goal.y, ai.goal.x, ai.goal.y) > 80 * 80;
+    if (changed || G.time - ai.pathT > 1.2 || !ai.path) {
+      ai.goal = goal;
+      ai.path = Nav.find(b.x, b.y, goal.x, goal.y);
+      ai.pathT = G.time;
+    }
+  } else { ai.goal = null; ai.path = null; }
+
+  // aim noise
+  ai.noiseTarget = rand(-1, 1) * D.aimErr;
+  // charged-shot decision
+  if (best && ai.wantChargeT <= 0 && !b.overheated && Math.random() < D.charge * 0.25) {
+    const dist = Math.sqrt(d2(b.x, b.y, best.x, best.y));
+    if (dist > 450) { ai.wantChargeT = rand(0.6, 0.95); ai.chargeHold = 0; }
+  }
+}
+
+function botUpdate(b, dt) {
+  const ai = b.ai, D = b.diff;
+  ai.thinkT -= dt;
+  if (ai.thinkT <= 0) { ai.thinkT = rand(0.18, 0.32); botThink(b); }
+  if (ai.target && !ai.target.alive) ai.target = null;
+  const t = ai.target;
+
+  // path following
+  let mx = 0, my = 0;
+  if (ai.path && ai.path.length) {
+    while (ai.path.length > 1 && !segBlocked(b.x, b.y, ai.path[1].x, ai.path[1].y, CFG.PR - 2)) ai.path.shift();
+    const n = ai.path[0];
+    const dx = n.x - b.x, dy = n.y - b.y, l = Math.hypot(dx, dy);
+    if (l < 18) ai.path.shift();
+    else { mx = dx / l; my = dy / l; }
+  }
+  // combat movement
+  if (t) {
+    const dx = t.x - b.x, dy = t.y - b.y, dist = Math.hypot(dx, dy) || 1;
+    const ux = dx / dist, uy = dy / dist;
+    ai.strafeT -= dt;
+    if (ai.strafeT <= 0) { ai.strafe = Math.random() < 0.5 ? -1 : 1; ai.strafeT = rand(0.35, 1.1); }
+    const sx = -uy * ai.strafe * D.strafe, sy = ux * ai.strafe * D.strafe;
+    const pref = 380 + (b.id % 4) * 40;
+    let fx = 0, fy = 0;
+    if (dist < pref - 140) { fx = -ux; fy = -uy; }
+    else if (dist > pref + 160 && !(ai.path && ai.path.length)) { fx = ux; fy = uy; }
+    if (G.cfg.mode === 'zone' && ai.role < 0.8 && ai.path && ai.path.length) { fx = mx; fy = my; }
+    mx = sx + fx * 0.8 + mx * 0.4; my = sy + fy * 0.8 + my * 0.4;
+    // avoid strafing into walls
+    if (pointInWall(b.x + mx * 30, b.y + my * 30, CFG.PR)) { ai.strafe *= -1; ai.strafeT = rand(0.4, 0.9); }
+  }
+  const ml = Math.hypot(mx, my);
+  b.input.x = ml > 0.01 ? mx / ml : 0; b.input.y = ml > 0.01 ? my / ml : 0;
+
+  // stuck detection
+  ai.stuckT += dt;
+  if (ai.stuckT > 0.6) {
+    if (d2(b.x, b.y, ai.lx, ai.ly) < 12 * 12 && ml > 0.01) { ai.path = null; ai.goal = null; ai.thinkT = 0; b.input.x = rand(-1, 1); b.input.y = rand(-1, 1); }
+    ai.lx = b.x; ai.ly = b.y; ai.stuckT = 0;
+  }
+
+  // aim
+  ai.noise = lerp(ai.noise, ai.noiseTarget || 0, Math.min(1, dt * 4));
+  b.wantFire = false; b.wantCharge = false;
+  let desired;
+  if (t) {
+    const ax = t.x - t.vx * D.lag, ay = t.y - t.vy * D.lag;
+    desired = Math.atan2(ay - b.y, ax - b.x) + ai.noise;
+    ai.reaction -= dt;
+    const err = Math.abs(angDiff(b.angle, desired));
+    if (ai.wantChargeT > 0 && ai.reaction <= 0) {
+      ai.wantChargeT -= dt; ai.chargeHold += dt;
+      // keep holding until the aim is on target, then release
+      if (ai.wantChargeT <= 0 && err > 0.1 && ai.chargeHold < 2) ai.wantChargeT = 0.05;
+      b.wantCharge = ai.wantChargeT > 0;
+    } else if (ai.reaction <= 0 && err < 0.14 && b.heat < D.heatLimit && t.spawnProt <= 0) b.wantFire = true;
+    // dodge when hurt
+    if (G.time - b.lastHurt < 0.05 && b.dashCd <= 0 && Math.random() < D.dash) {
+      b.input.x = -Math.sin(desired) * ai.strafe; b.input.y = Math.cos(desired) * ai.strafe; b.wantDash = true;
+    }
+  } else {
+    ai.wantChargeT = 0;
+    if (b.charging) { b.charging = false; b.charge = 0; }
+    desired = ml > 0.01 ? Math.atan2(my, mx) : b.angle;
+  }
+  const da = angDiff(b.angle, desired);
+  const maxTurn = D.turn * dt * (t ? 1 : 0.6);
+  b.angle += clamp(da, -maxTurn, maxTurn);
+}
+
+/* ---------------------------- match flow ---------------------------- */
+function checkWin() {
+  if (G.state !== 'playing' || G.attract) return;
+  const m = G.cfg.mode;
+  if (m === 'ffa') { if (G.players.some(p => p.tags >= G.limit)) endMatch(); }
+  else if (G.teamScore[0] >= G.limit || G.teamScore[1] >= G.limit) endMatch();
+}
+function standings() {
+  const score = p => p.tags * 100 + p.assists * 40 + Math.floor(p.zoneTime) * 5;
+  return G.players.map(p => ({ p, score: score(p) })).sort((a, b) => b.p.tags - a.p.tags || b.score - a.score || a.p.deaths - b.p.deaths);
+}
+function endMatch() {
+  if (G.state === 'over') return;
+  G.state = 'over'; G.slowmo = 1.6;
+  Sound.chargeStop();
+  let result = 'draw';
+  const h = G.human;
+  if (G.cfg.mode === 'ffa') {
+    const s = standings();
+    result = s[0].p === h ? 'win' : 'lose';
+    G.placement = s.findIndex(e => e.p === h) + 1;
+  } else if (G.teamScore[0] !== G.teamScore[1]) result = (G.teamScore[0] > G.teamScore[1]) === (h.team === 0) ? 'win' : 'lose';
+  G.result = result;
+  setTimeout(() => G.emit('over', result), 1700);
+}
+function updateZone(dt) {
+  if (G.cfg.mode !== 'zone') return;
+  const z = G.map.zone, inside = [0, 0];
+  for (const p of G.players) if (p.alive && d2(p.x, p.y, z.x, z.y) < z.r * z.r) { inside[p.team]++; p.zoneTime += dt; }
+  G.zoneContested = inside[0] > 0 && inside[1] > 0;
+  const owner = G.zoneContested ? -1 : inside[0] ? 0 : inside[1] ? 1 : -1;
+  if (owner !== G.zoneOwner) G.emit('zone', owner, G.zoneContested);
+  G.zoneOwner = owner;
+  if (owner >= 0 && G.state === 'playing') {
+    const before = Math.floor(G.teamScore[owner]);
+    G.teamScore[owner] += dt * (1 + Math.min(inside[owner] - 1, 2) * 0.25);
+    if (Math.floor(G.teamScore[owner]) !== before && G.human && G.human.team === owner && G.human.alive && d2(G.human.x, G.human.y, z.x, z.y) < z.r * z.r) Sound.sfx.zone();
+    checkWin();
+  }
+}
+
+function update(rdt) {
+  let dt = Math.min(rdt, 1 / 30);
+  if (G.state === 'paused' || G.state === 'idle') return;
+  if (G.slowmo > 0) { G.slowmo -= rdt; dt *= 0.25; }
+  G.time += dt;
+  if (G.state === 'countdown') {
+    const before = Math.ceil(G.countdown);
+    G.countdown -= rdt;
+    if (Math.ceil(G.countdown) !== before) G.emit('count', Math.max(0, Math.ceil(G.countdown)));
+    if (G.countdown <= 0) { G.state = 'playing'; G.emit('go'); }
+  } else if (G.state === 'playing') {
+    G.matchTime += dt;
+    if (!G.attract) { G.timeLeft -= dt; if (G.timeLeft <= 0) { G.timeLeft = 0; endMatch(); } }
+  }
+
+  // human input
+  const h = G.human;
+  if (h && h.alive) {
+    let ix = 0, iy = 0;
+    const K = Input.keys;
+    if (K.KeyW || K.ArrowUp) iy -= 1;
+    if (K.KeyS || K.ArrowDown) iy += 1;
+    if (K.KeyA || K.ArrowLeft) ix -= 1;
+    if (K.KeyD || K.ArrowRight) ix += 1;
+    const l = Math.hypot(ix, iy);
+    h.input.x = l ? ix / l : 0; h.input.y = l ? iy / l : 0;
+    const w = screenToWorld(Input.mx, Input.my);
+    h.angle = Math.atan2(w.y - h.y, w.x - h.x);
+    h.wantFire = Input.lmb; h.wantCharge = Input.rmb;
+    if (Input.dash) h.wantDash = true;
+  }
+  Input.dash = false;
+
+  if (G.state !== 'over' || G.slowmo > 0) {
+    for (const p of G.players) if (p.ai && p.alive && G.state !== 'countdown') botUpdate(p, dt);
+    for (const p of G.players) updatePlayer(p, dt);
+    collidePlayers();
+    for (const p of G.players) if (p.alive) collideWalls(p);
+    updateZone(dt);
+  }
+
+  for (const pad of G.pads) {
+    pad.bob += dt * 3;
+    if (!pad.active) { pad.t -= dt; if (pad.t <= 0) { pad.active = true; ring(pad.x, pad.y, POWERS[pad.type].color, 50, 0.5); } }
+  }
+  for (let i = G.beams.length - 1; i >= 0; i--) if ((G.beams[i].life -= dt) <= 0) G.beams.splice(i, 1);
+  for (let i = G.parts.length - 1; i >= 0; i--) {
+    const q = G.parts[i];
+    q.life -= dt;
+    if (q.life <= 0) { G.parts.splice(i, 1); continue; }
+    if (q.k === 's') { q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= 1 - 4 * dt; q.vy *= 1 - 4 * dt; }
+  }
+  for (let i = G.texts.length - 1; i >= 0; i--) { const t = G.texts[i]; t.life -= dt; t.y -= 40 * dt; if (t.life <= 0) G.texts.splice(i, 1); }
+  for (let i = G.dmgInd.length - 1; i >= 0; i--) if ((G.dmgInd[i].t -= rdt * 1.2) <= 0) G.dmgInd.splice(i, 1);
+  G.hitmarker = Math.max(0, G.hitmarker - rdt);
+
+  // camera
+  const cam = G.cam;
+  if (G.attract) {
+    cam.followT -= rdt;
+    if (!cam.follow || !cam.follow.alive || cam.followT <= 0) {
+      const alive = G.players.filter(p => p.alive);
+      const busy = alive.filter(p => p.ai.target);
+      cam.follow = pick(busy.length ? busy : alive) || cam.follow;
+      cam.followT = rand(5, 9);
+    }
+  } else cam.follow = h;
+  const f = cam.follow;
+  if (f) {
+    let tx = f.x, ty = f.y;
+    if (f === h && !G.attract) {
+      const w = screenToWorld(Input.mx, Input.my);
+      tx += clamp((w.x - f.x) * 0.22, -220, 220);
+      ty += clamp((w.y - f.y) * 0.22, -160, 160);
+    }
+    const k = Math.min(1, rdt * (G.attract ? 1.6 : 7));
+    cam.x = lerp(cam.x, tx, k); cam.y = lerp(cam.y, ty, k);
+    // keep the view inside the arena when it fits, otherwise centre it
+    const hw = VW / 2 / cam.zoom, hh = VH / 2 / cam.zoom, M = 20;
+    cam.x = hw * 2 >= G.map.W + M * 2 ? G.map.W / 2 : clamp(cam.x, hw - M, G.map.W - hw + M);
+    cam.y = hh * 2 >= G.map.H + M * 2 ? G.map.H / 2 : clamp(cam.y, hh - M, G.map.H - hh + M);
+  }
+  cam.shake = Math.max(0, cam.shake - rdt * 40);
+}
+
+/* =====================================================================
+ *  RENDERING
+ * ===================================================================== */
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+let VW = 0, VH = 0, DPR = 1;
+const glowCache = {};
+let floorPattern = null;
+
+function resize() {
+  DPR = Math.min(2, window.devicePixelRatio || 1);
+  VW = innerWidth; VH = innerHeight;
+  canvas.width = VW * DPR; canvas.height = VH * DPR;
+  G.cam.zoom = clamp(Math.min(VW / 1500, VH / 940), 0.45, 1.4);
+}
+window.addEventListener('resize', resize);
+
+function glowSprite(color) {
+  if (glowCache[color]) return glowCache[color];
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0, color + 'cc'); gr.addColorStop(0.25, color + '55'); gr.addColorStop(1, color + '00');
+  g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+  return (glowCache[color] = c);
+}
+function makeFloorPattern() {
+  const c = document.createElement('canvas'); c.width = c.height = 80;
+  const g = c.getContext('2d');
+  g.fillStyle = '#060913'; g.fillRect(0, 0, 80, 80);
+  g.strokeStyle = 'rgba(90,150,255,0.07)'; g.lineWidth = 1;
+  g.strokeRect(0.5, 0.5, 80, 80);
+  g.strokeStyle = 'rgba(90,150,255,0.035)';
+  g.beginPath(); g.moveTo(40, 0); g.lineTo(40, 80); g.moveTo(0, 40); g.lineTo(80, 40); g.stroke();
+  g.fillStyle = 'rgba(120,200,255,0.18)'; g.fillRect(0, 0, 2, 2);
+  floorPattern = ctx.createPattern(c, 'repeat');
+}
+
+function screenToWorld(sx, sy) {
+  const z = G.cam.zoom;
+  return { x: (sx - VW / 2) / z + G.cam.x, y: (sy - VH / 2) / z + G.cam.y };
+}
+
+function render() {
+  if (!floorPattern) makeFloorPattern();
+  const cam = G.cam, z = cam.zoom;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.fillStyle = '#020309'; ctx.fillRect(0, 0, VW, VH);
+  if (!G.map) return;
+  const sx = cam.shake ? rand(-cam.shake, cam.shake) * 0.5 : 0, sy = cam.shake ? rand(-cam.shake, cam.shake) * 0.5 : 0;
+  ctx.setTransform(DPR * z, 0, 0, DPR * z, DPR * (VW / 2 - (cam.x + sx) * z), DPR * (VH / 2 - (cam.y + sy) * z));
+  const bloom = G.settings.bloom;
+
+  // floor
+  ctx.fillStyle = floorPattern; ctx.fillRect(0, 0, G.map.W, G.map.H);
+  // team bases
+  if (G.cfg.mode !== 'ffa') {
+    let gr = ctx.createLinearGradient(40, 0, 360, 0);
+    gr.addColorStop(0, 'rgba(39,232,255,0.12)'); gr.addColorStop(1, 'rgba(39,232,255,0)');
+    ctx.fillStyle = gr; ctx.fillRect(40, 40, 320, G.map.H - 80);
+    gr = ctx.createLinearGradient(G.map.W - 40, 0, G.map.W - 360, 0);
+    gr.addColorStop(0, 'rgba(255,45,111,0.12)'); gr.addColorStop(1, 'rgba(255,45,111,0)');
+    ctx.fillStyle = gr; ctx.fillRect(G.map.W - 360, 40, 320, G.map.H - 80);
+  }
+  // center marking
+  ctx.strokeStyle = 'rgba(120,200,255,0.06)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(G.map.W / 2, 40); ctx.lineTo(G.map.W / 2, G.map.H - 40); ctx.stroke();
+
+  drawZone();
+  drawPads(bloom);
+  drawWalls(bloom);
+
+  // ghosts
+  for (const q of G.parts) if (q.k === 'ghost') {
+    ctx.globalAlpha = (q.life / q.max) * 0.35;
+    ctx.fillStyle = q.color;
+    ctx.beginPath(); ctx.arc(q.x, q.y, CFG.PR, 0, TAU); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  for (const p of G.players) if (p.alive) drawPlayer(p, bloom);
+
+  // beams + particles (additive)
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.lineCap = 'round';
+  for (const b of G.beams) {
+    const a = b.life / b.max;
+    ctx.beginPath();
+    for (const s of b.segs) { ctx.moveTo(s[0], s[1]); ctx.lineTo(s[2], s[3]); }
+    if (bloom) { ctx.strokeStyle = b.color; ctx.globalAlpha = a * 0.18; ctx.lineWidth = b.width * 7; ctx.stroke(); }
+    ctx.globalAlpha = a * 0.7; ctx.lineWidth = b.width * 2.2; ctx.strokeStyle = b.color; ctx.stroke();
+    ctx.globalAlpha = a; ctx.lineWidth = b.width * 0.7; ctx.strokeStyle = '#ffffff'; ctx.stroke();
+  }
+  for (const q of G.parts) {
+    const a = q.life / q.max;
+    if (q.k === 's') {
+      ctx.globalAlpha = a; ctx.strokeStyle = q.color; ctx.lineWidth = q.size;
+      ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(q.x - q.vx * 0.03, q.y - q.vy * 0.03); ctx.stroke();
+    } else if (q.k === 'r') {
+      ctx.globalAlpha = a; ctx.strokeStyle = q.color; ctx.lineWidth = q.width * a + 0.5;
+      ctx.beginPath(); ctx.arc(q.x, q.y, q.radius * (1 - a * a * 0.8), 0, TAU); ctx.stroke();
+    } else if (q.k === 'g' && bloom) {
+      ctx.globalAlpha = a; const s = q.size * (1.5 - a * 0.5);
+      ctx.drawImage(glowSprite(q.color), q.x - s, q.y - s, s * 2, s * 2);
+    }
+  }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+
+  // floating texts
+  ctx.textAlign = 'center';
+  for (const t of G.texts) {
+    ctx.globalAlpha = clamp(t.life / t.max * 1.5, 0, 1);
+    ctx.font = `700 ${t.size}px Orbitron, sans-serif`;
+    ctx.fillStyle = t.color; ctx.fillText(t.text, t.x, t.y);
+  }
+  ctx.globalAlpha = 1;
+
+  // screen space
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  if (G.human && !G.attract) drawScreenHud();
+}
+
+function drawWalls(bloom) {
+  const t = G.time;
+  for (const w of G.walls) {
+    if (w.border) {
+      ctx.fillStyle = '#070b18'; ctx.fillRect(w.x, w.y, w.w, w.h);
+      continue;
+    }
+    if (w.mirror) {
+      ctx.fillStyle = 'rgba(160,240,255,0.14)'; ctx.fillRect(w.x, w.y, w.w, w.h);
+      ctx.save(); ctx.beginPath(); ctx.rect(w.x, w.y, w.w, w.h); ctx.clip();
+      ctx.strokeStyle = 'rgba(200,250,255,0.28)'; ctx.lineWidth = 2;
+      ctx.beginPath();
+      const off = (t * 20) % 16;
+      for (let k = -w.h; k < w.w + w.h; k += 16) { ctx.moveTo(w.x + k + off, w.y); ctx.lineTo(w.x + k + off - w.h, w.y + w.h); }
+      ctx.stroke(); ctx.restore();
+      if (bloom) { ctx.strokeStyle = 'rgba(160,245,255,0.25)'; ctx.lineWidth = 8; ctx.strokeRect(w.x, w.y, w.w, w.h); }
+      ctx.strokeStyle = '#d8fdff'; ctx.lineWidth = 2; ctx.strokeRect(w.x + 1, w.y + 1, w.w - 2, w.h - 2);
+    } else {
+      ctx.fillStyle = '#0c1430'; ctx.fillRect(w.x, w.y, w.w, w.h);
+      ctx.fillStyle = 'rgba(80,120,255,0.08)'; ctx.fillRect(w.x + 5, w.y + 5, w.w - 10, w.h - 10);
+      if (bloom) { ctx.strokeStyle = 'rgba(70,120,255,0.22)'; ctx.lineWidth = 8; ctx.strokeRect(w.x, w.y, w.w, w.h); }
+      ctx.strokeStyle = '#4f7dff'; ctx.lineWidth = 2; ctx.strokeRect(w.x + 1, w.y + 1, w.w - 2, w.h - 2);
+    }
+  }
+  // inner border line
+  const T = 40;
+  if (bloom) { ctx.strokeStyle = 'rgba(80,120,255,0.2)'; ctx.lineWidth = 10; ctx.strokeRect(T, T, G.map.W - 2 * T, G.map.H - 2 * T); }
+  ctx.strokeStyle = '#3a5fd0'; ctx.lineWidth = 2; ctx.strokeRect(T, T, G.map.W - 2 * T, G.map.H - 2 * T);
+}
+
+function drawZone() {
+  if (G.cfg.mode !== 'zone') return;
+  const z = G.map.zone;
+  const col = G.zoneContested ? '#ffb627' : G.zoneOwner >= 0 ? TEAM_COLORS[G.zoneOwner] : '#ffffff';
+  const gr = ctx.createRadialGradient(z.x, z.y, z.r * 0.2, z.x, z.y, z.r);
+  gr.addColorStop(0, col + '00'); gr.addColorStop(1, col + '2a');
+  ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(z.x, z.y, z.r, 0, TAU); ctx.fill();
+  ctx.save(); ctx.translate(z.x, z.y); ctx.rotate(G.time * 0.3);
+  ctx.strokeStyle = col; ctx.globalAlpha = 0.7; ctx.lineWidth = 3; ctx.setLineDash([22, 14]);
+  ctx.beginPath(); ctx.arc(0, 0, z.r, 0, TAU); ctx.stroke();
+  ctx.rotate(-G.time * 0.7); ctx.globalAlpha = 0.3; ctx.lineWidth = 1.5; ctx.setLineDash([4, 10]);
+  ctx.beginPath(); ctx.arc(0, 0, z.r - 14, 0, TAU); ctx.stroke();
+  ctx.restore(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+}
+
+function drawPads(bloom) {
+  for (const pad of G.pads) {
+    const P = POWERS[pad.type];
+    ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(pad.x, pad.y, 26, 0, TAU); ctx.stroke();
+    if (!pad.active) {
+      const f = 1 - pad.t / CFG.PAD_RESPAWN;
+      ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(pad.x, pad.y, 26, -Math.PI / 2, -Math.PI / 2 + f * TAU); ctx.stroke();
+      continue;
+    }
+    const y = pad.y + Math.sin(pad.bob) * 3;
+    if (bloom) { ctx.globalCompositeOperation = 'lighter'; ctx.drawImage(glowSprite(P.color), pad.x - 50, y - 50, 100, 100); ctx.globalCompositeOperation = 'source-over'; }
+    ctx.save(); ctx.translate(pad.x, y); ctx.rotate(Math.PI / 4 + pad.bob * 0.15);
+    ctx.fillStyle = '#05070f'; ctx.strokeStyle = P.color; ctx.lineWidth = 3;
+    ctx.fillRect(-13, -13, 26, 26); ctx.strokeRect(-13, -13, 26, 26);
+    ctx.restore();
+    ctx.fillStyle = P.color; ctx.font = '900 14px Orbitron, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(P.glyph, pad.x, y + 1);
+    ctx.textBaseline = 'alphabetic';
+  }
+}
+
+function drawPlayer(p, bloom) {
+  const blink = p.spawnProt > 0 && Math.floor(G.time * 12) % 2 === 0;
+  if (bloom) {
+    ctx.globalCompositeOperation = 'lighter';
+    const s = 64 + (p.charging ? p.charge * 40 : 0);
+    ctx.globalAlpha = blink ? 0.3 : 0.8;
+    ctx.drawImage(glowSprite(p.color), p.x - s, p.y - s, s * 2, s * 2);
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+  }
+  ctx.save();
+  ctx.translate(p.x, p.y);
+  if (blink) ctx.globalAlpha = 0.45;
+  // gun
+  ctx.save(); ctx.rotate(p.angle);
+  const rec = p.recoil * 4;
+  ctx.fillStyle = '#0b1020'; ctx.strokeStyle = p.color; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.rect(6 - rec, -4.5, 20, 9); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = p.charging ? '#ffffff' : p.color;
+  ctx.fillRect(22 - rec, -2, 5, 4);
+  ctx.restore();
+  // body
+  ctx.fillStyle = p.hurtFlash > 0 ? `rgba(255,255,255,${0.35 + p.hurtFlash * 0.5})` : '#0a0f1f';
+  ctx.beginPath(); ctx.arc(0, 0, p.r, 0, TAU); ctx.fill();
+  ctx.strokeStyle = p.color; ctx.lineWidth = 3; ctx.stroke();
+  // vest integrity arc
+  ctx.strokeStyle = p.hp < 35 ? '#ff2d6f' : '#ffffff'; ctx.globalAlpha *= 0.85; ctx.lineWidth = 2.5;
+  ctx.beginPath(); ctx.arc(0, 0, p.r - 6, -Math.PI / 2, -Math.PI / 2 + TAU * (p.hp / 100)); ctx.stroke();
+  ctx.globalAlpha = blink ? 0.45 : 1;
+  // visor
+  ctx.save(); ctx.rotate(p.angle);
+  ctx.strokeStyle = p.color; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(0, 0, p.r - 1, -0.5, 0.5); ctx.stroke();
+  ctx.restore();
+  // overshield
+  if (p.overshield > 0) {
+    ctx.save(); ctx.rotate(G.time * 2);
+    ctx.strokeStyle = '#7cf8ff'; ctx.globalAlpha = 0.5 + 0.5 * (p.overshield / CFG.OVERSHIELD); ctx.lineWidth = 2; ctx.setLineDash([6, 5]);
+    ctx.beginPath(); ctx.arc(0, 0, p.r + 7, 0, TAU); ctx.stroke(); ctx.restore(); ctx.setLineDash([]);
+  }
+  if (p.spawnProt > 0) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.arc(0, 0, p.r + 10 + Math.sin(G.time * 10) * 2, 0, TAU); ctx.stroke();
+  }
+  // charge
+  if (p.charging) {
+    ctx.strokeStyle = p.charge >= 1 ? '#ffffff' : '#ffb627'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(0, 0, p.r + 12, -Math.PI / 2, -Math.PI / 2 + TAU * p.charge); ctx.stroke();
+    if (p.charge >= 1 && Math.floor(G.time * 20) % 2) { ctx.fillStyle = 'rgba(255,255,255,0.2)'; ctx.beginPath(); ctx.arc(0, 0, p.r, 0, TAU); ctx.fill(); }
+  }
+  // power auras
+  if (p.power.haste > 0 || p.power.rapid > 0 || p.power.rico > 0) {
+    const k = p.power.rapid > 0 ? 'rapid' : p.power.rico > 0 ? 'rico' : 'haste';
+    ctx.strokeStyle = POWERS[k].color; ctx.lineWidth = 1.5; ctx.globalAlpha = 0.6;
+    for (let i = 0; i < 3; i++) { const a = G.time * 4 + i * TAU / 3; ctx.beginPath(); ctx.arc(0, 0, p.r + 4, a, a + 0.6); ctx.stroke(); }
+    ctx.globalAlpha = 1;
+  }
+  ctx.restore();
+
+  // name tag
+  if (p !== G.human) {
+    ctx.textAlign = 'center';
+    ctx.font = '700 12px Rajdhani, sans-serif';
+    ctx.fillStyle = p.color; ctx.globalAlpha = 0.9;
+    ctx.fillText(p.name, p.x, p.y - p.r - 16);
+    ctx.globalAlpha = 1;
+    const bw = 34, hp = p.hp / 100;
+    ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(p.x - bw / 2, p.y - p.r - 11, bw, 3);
+    ctx.fillStyle = hp < 0.35 ? '#ff2d6f' : p.color; ctx.fillRect(p.x - bw / 2, p.y - p.r - 11, bw * hp, 3);
+    if (p.overshield > 0) { ctx.fillStyle = '#7cf8ff'; ctx.fillRect(p.x - bw / 2, p.y - p.r - 14, bw * p.overshield / CFG.OVERSHIELD, 2); }
+  }
+}
+
+function drawScreenHud() {
+  const h = G.human;
+  const mx = Input.mx, my = Input.my;
+  // damage direction indicators
+  const z = G.cam.zoom;
+  const hx = (h.x - G.cam.x) * z + VW / 2, hy = (h.y - G.cam.y) * z + VH / 2;
+  for (const d of G.dmgInd) {
+    ctx.save(); ctx.translate(hx, hy); ctx.rotate(d.ang);
+    ctx.globalAlpha = clamp(d.t, 0, 1);
+    const gr = ctx.createLinearGradient(70, 0, 110, 0);
+    gr.addColorStop(0, 'rgba(255,45,111,0)'); gr.addColorStop(1, 'rgba(255,45,111,0.9)');
+    ctx.strokeStyle = gr; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.arc(0, 0, 95, -0.35, 0.35); ctx.stroke();
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+  if (!h.alive || G.state === 'over') return;
+  // crosshair
+  const spread = 7 + h.heat * 0.12 + (h.recoil * 5);
+  const col = h.overheated ? '#ff2d6f' : '#ffffff';
+  ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.lineCap = 'butt';
+  ctx.shadowColor = h.color; ctx.shadowBlur = G.settings.bloom ? 6 : 0;
+  ctx.beginPath();
+  ctx.moveTo(mx - spread - 8, my); ctx.lineTo(mx - spread, my);
+  ctx.moveTo(mx + spread, my); ctx.lineTo(mx + spread + 8, my);
+  ctx.moveTo(mx, my - spread - 8); ctx.lineTo(mx, my - spread);
+  ctx.moveTo(mx, my + spread); ctx.lineTo(mx, my + spread + 8);
+  ctx.stroke();
+  ctx.fillStyle = col; ctx.fillRect(mx - 1, my - 1, 2, 2);
+  // heat arc
+  ctx.strokeStyle = h.overheated ? '#ff2d6f' : h.heat > 70 ? '#ffb627' : 'rgba(182,255,59,0.8)';
+  ctx.lineWidth = 2.5;
+  if (h.heat > 1) { ctx.beginPath(); ctx.arc(mx, my, 24, Math.PI * 0.75, Math.PI * 0.75 + (h.heat / 100) * Math.PI * 0.5); ctx.stroke(); }
+  if (h.charging) {
+    ctx.strokeStyle = h.charge >= 1 ? '#ffffff' : '#ffb627'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(mx, my, 20, -Math.PI / 2, -Math.PI / 2 + TAU * h.charge); ctx.stroke();
+  }
+  // hitmarker
+  if (G.hitmarker > 0) {
+    const a = G.hitmarker / 0.22, s = 6 + (1 - a) * 4, o = 5;
+    ctx.globalAlpha = a; ctx.strokeStyle = G.hitmarkerKill ? '#ff2d6f' : '#ffffff'; ctx.lineWidth = G.hitmarkerKill ? 3 : 2;
+    ctx.beginPath();
+    ctx.moveTo(mx - o, my - o); ctx.lineTo(mx - o - s, my - o - s);
+    ctx.moveTo(mx + o, my - o); ctx.lineTo(mx + o + s, my - o - s);
+    ctx.moveTo(mx - o, my + o); ctx.lineTo(mx - o - s, my + o + s);
+    ctx.moveTo(mx + o, my + o); ctx.lineTo(mx + o + s, my + o + s);
+    ctx.stroke(); ctx.globalAlpha = 1;
+  }
+  ctx.shadowBlur = 0;
+}
+
+/* ---------------------------- minimap ---------------------------- */
+const mm = document.getElementById('minimap');
+const mmc = mm.getContext('2d');
+function renderMinimap() {
+  if (!G.map || !G.human) return;
+  const dpr = DPR;
+  if (mm.width !== 240 * dpr) { mm.width = 240 * dpr; mm.height = 160 * dpr; }
+  const s = (240 / G.map.W) * dpr;
+  mmc.setTransform(1, 0, 0, 1, 0, 0);
+  mmc.fillStyle = '#03050c'; mmc.fillRect(0, 0, mm.width, mm.height);
+  mmc.setTransform(s, 0, 0, s, 0, 0);
+  if (G.cfg.mode === 'zone') {
+    const z = G.map.zone;
+    mmc.fillStyle = G.zoneContested ? 'rgba(255,182,39,0.25)' : G.zoneOwner >= 0 ? TEAM_COLORS[G.zoneOwner] + '40' : 'rgba(255,255,255,0.08)';
+    mmc.beginPath(); mmc.arc(z.x, z.y, z.r, 0, TAU); mmc.fill();
+  }
+  for (const w of G.walls) { mmc.fillStyle = w.mirror ? '#9eeaf5' : w.border ? '#16213d' : '#2c4a8a'; mmc.fillRect(w.x, w.y, w.w, w.h); }
+  for (const pad of G.pads) if (pad.active) { mmc.fillStyle = POWERS[pad.type].color; mmc.fillRect(pad.x - 20, pad.y - 20, 40, 40); }
+  // view rect
+  const tl = screenToWorld(0, 0), br = screenToWorld(VW, VH);
+  mmc.strokeStyle = 'rgba(255,255,255,0.2)'; mmc.lineWidth = 8; mmc.strokeRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y);
+  const h = G.human;
+  for (const p of G.players) {
+    if (!p.alive) continue;
+    const friendly = p === h || !isEnemy(h, p);
+    const pinged = G.time - p.lastFired < 1.2;
+    if (!friendly && !pinged) continue;
+    const a = friendly ? 1 : clamp(1.2 - (G.time - p.lastFired), 0, 1);
+    mmc.globalAlpha = a; mmc.fillStyle = p.color;
+    mmc.beginPath(); mmc.arc(p.x, p.y, p === h ? 42 : 32, 0, TAU); mmc.fill();
+    if (p === h) {
+      mmc.strokeStyle = '#fff'; mmc.lineWidth = 12;
+      mmc.beginPath(); mmc.moveTo(p.x, p.y); mmc.lineTo(p.x + Math.cos(p.angle) * 110, p.y + Math.sin(p.angle) * 110); mmc.stroke();
+    }
+  }
+  mmc.globalAlpha = 1;
+}
+
+/* ---------------------------- main loop ---------------------------- */
+let last = performance.now(), fpsAcc = 0, fpsFrames = 0, fpsVal = 60;
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  update(dt);
+  render();
+  if (!G.attract && G.human) renderMinimap();
+  G.emit('frame', dt);
+  fpsAcc += dt; fpsFrames++;
+  if (fpsAcc > 0.5) { fpsVal = Math.round(fpsFrames / fpsAcc); fpsAcc = 0; fpsFrames = 0; }
+  requestAnimationFrame(frame);
+}
+G.fps = () => fpsVal;
+G.standings = standings;
+G.startMatch = startMatch;
+G.endMatch = endMatch;
+resize();
+requestAnimationFrame(frame);
