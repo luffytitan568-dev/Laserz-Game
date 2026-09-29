@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
+  <canvas id="gl"></canvas>
   <canvas id="game"></canvas>
   <div id="fx-vignette"></div>
   <div id="fx-damage"></div>
@@ -199,15 +200,23 @@
     </main>
 
     <div class="deploy-wrap">
-      <button id="deploy" class="deploy"><span>DEPLOY</span><i></i></button>
+      <div class="deploy-row">
+        <div class="view-toggle" id="view-seg">
+          <small>CAMERA</small>
+          <button data-v="top">&#9635; TOP-DOWN</button>
+          <button data-v="fps">&#9673; FIRST PERSON</button>
+        </div>
+        <button id="deploy" class="deploy"><span>DEPLOY</span><i></i></button>
+      </div>
       <div class="controls-hint">
         <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> MOVE</span>
-        <span><kbd>MOUSE</kbd> AIM</span>
+        <span><kbd>MOUSE</kbd> AIM / LOOK</span>
         <span><kbd>LMB</kbd> FIRE</span>
         <span class="v1-only"><kbd>RMB</kbd> OVERCHARGE</span>
         <span class="v2-only"><kbd>R</kbd> RELOAD</span>
         <span><kbd>SPACE</kbd> DASH</span>
         <span><kbd>TAB</kbd> SCORES</span>
+        <span><kbd>V</kbd> SWITCH VIEW</span>
       </div>
     </div>
   </div>
@@ -246,6 +255,7 @@
         <label>MASTER VOLUME<input type="range" class="slider" min="0" max="100" data-set="master"></label>
         <label>EFFECTS<input type="range" class="slider" min="0" max="100" data-set="sfx"></label>
         <label>MUSIC<input type="range" class="slider" min="0" max="100" data-set="music"></label>
+        <label>MOUSE SENSITIVITY (FIRST PERSON)<input type="range" class="slider" min="1" max="100" data-set="sens"></label>
         <label class="toggle">SCREEN SHAKE<input type="checkbox" data-set="shake"><i></i></label>
         <label class="toggle">VOICE ANNOUNCER<input type="checkbox" data-set="voice"><i></i></label>
         <label class="toggle">BLOOM &amp; GLOW<input type="checkbox" data-set="bloom"><i></i></label>
@@ -262,7 +272,8 @@
           <h4>CONTROLS</h4>
           <ul class="keys">
             <li><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>Move</li>
-            <li><span><kbd>MOUSE</kbd></span>Aim</li>
+            <li><span><kbd>MOUSE</kbd></span>Aim (top-down) / look around (first person)</li>
+            <li><span><kbd>V</kbd></span>Switch between top-down and first-person view</li>
             <li><span><kbd>LMB</kbd></span>Fire laser (hold for auto)</li>
             <li><span><kbd>RMB</kbd></span>Hold to overcharge, release to fire a piercing beam</li>
             <li><span><kbd>SPACE</kbd>/<kbd>SHIFT</kbd></span>Dash</li>
@@ -287,6 +298,7 @@
           <h4>PRO TIPS</h4>
           <p><b class="c-cyan">Mirror walls</b> (the bright, hatched ones) reflect every laser. Bounce shots around corners for a <b>BANK SHOT</b>.</p>
           <p>A full overcharge tags in one hit and goes through every operator in its path.</p>
+          <p>In <b class="c-cyan">first person</b>, shots travel in 3D. Aim at the glowing head for a headshot. Aim too low and you hit the floor.</p>
           <p>Enemies show up on radar while they fire. Quiet players stay hidden.</p>
         </div>
       </div>
@@ -298,6 +310,9 @@
   <script src="js/audio.js"></script>
   <script src="js/maps.js"></script>
   <script src="js/game.js"></script>
+  <script src="vendor/three/three.min.js"></script>
+  <script src="vendor/three/postprocessing.js"></script>
+  <script src="js/fps.js"></script>
   <script src="js/ui.js"></script>
 </body>
 </html>

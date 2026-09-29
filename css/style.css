@@ -28,7 +28,8 @@ body.playing, body.playing canvas { cursor: none; }
 button { font: inherit; color: inherit; cursor: pointer; }
 .hidden { display: none !important; }
 
-canvas#game { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+canvas#game, canvas#gl { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; }
+canvas#gl { display: none; }
 
 /* ---------- screen FX ---------- */
 #fx-vignette, #fx-damage, #fx-lowhp, #fx-scan { position: fixed; inset: 0; pointer-events: none; }
@@ -313,6 +314,15 @@ table.sb td.name i { display: inline-block; width: 8px; height: 8px; margin-righ
 .lineup .vs { border: 0; color: var(--muted); background: none; }
 
 .deploy-wrap { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.deploy-row { display: flex; align-items: stretch; gap: 14px; }
+.view-toggle { display: flex; flex-direction: column; gap: 3px; justify-content: center; }
+.view-toggle small { font-size: 9.5px; letter-spacing: 3px; color: var(--muted); }
+.view-toggle button {
+  padding: 5px 12px; font-size: 11.5px; letter-spacing: 2px; text-align: left; background: var(--panel);
+  border: 1px solid var(--line); color: var(--muted); clip-path: var(--clip-sm); transition: .15s;
+}
+.view-toggle button:hover { color: var(--text); border-color: var(--line-strong); }
+.view-toggle button.active { color: var(--cyan); border-color: var(--cyan); background: rgba(39,232,255,0.14); }
 .deploy {
   position: relative; padding: 16px 90px; border: 0; background: linear-gradient(90deg, #12c9e6, var(--cyan), #8ff5ff);
   color: #021017; font-family: var(--display); font-weight: 900; font-size: 22px; letter-spacing: 10px;
@@ -457,7 +467,9 @@ body:not(.v2) .v2-only, body:not(.v2) #v2-brief { display: none !important; }
   .maps .card small { display: none; }
   .row2 { grid-template-columns: 1fr; }
   .how-grid { grid-template-columns: 1fr; }
-  .deploy { padding: 14px 50px; }
+  .deploy { padding: 14px 40px; }
+  .deploy-row { flex-direction: column; align-items: center; }
+  .view-toggle { flex-direction: row; align-items: center; }
   #hud-stats, #killfeed, #minimap-wrap { display: none; }
   .team-score { width: 96px; }
   #hud-clock { min-width: 120px; }

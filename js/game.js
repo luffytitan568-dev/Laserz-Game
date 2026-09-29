@@ -57,8 +57,14 @@ const SURV = {
 };
 const isSurvival = () => !!G.cfg && G.cfg.mode === 'survival';
 
+/* First-person geometry (in world px; 40 px ≈ 1 m). */
+const V3 = {
+  EYE: 60, GUN_Z: 46, BODY_TOP: 62, HEAD_Z: 69, HEAD_R: 7.5, BODY_AIM: 34,
+  CEIL: 200, WALL_H: 150, BORDER_H: 190, PITCH_MAX: 1.25,
+};
+
 /* ---------------------------- input ---------------------------- */
-const Input = { keys: {}, mx: innerWidth / 2, my: innerHeight / 2, lmb: false, rmb: false, dash: false, reload: false };
+const Input = { keys: {}, mx: innerWidth / 2, my: innerHeight / 2, lmb: false, rmb: false, dash: false, reload: false, lookX: 0, lookY: 0, sens: 0.0025 };
 
 /* ---------------------------- geometry ---------------------------- */
 function rayRect(ox, oy, dx, dy, r) {
@@ -173,7 +179,7 @@ const G = {
   state: 'idle', attract: false, cfg: null, map: null, walls: [], players: [], beams: [], parts: [], texts: [], pads: [],
   time: 0, timeLeft: 0, teamScore: [0, 0], human: null, cam: { x: 1200, y: 800, zoom: 1, shake: 0, follow: null, followT: 0 },
   hitmarker: 0, hitmarkerKill: false, dmgInd: [], slowmo: 0, countdown: 0, firstBlood: false, zoneOwner: -1, zoneContested: false,
-  lastKillerOfHuman: null, matchTime: 0, settings: { shake: true, bloom: true, fps: false }, listeners: {},
+  lastKillerOfHuman: null, matchTime: 0, view: 'top', settings: { shake: true, bloom: true, fps: false }, listeners: {},
 };
 G.on = (ev, fn) => { (G.listeners[ev] = G.listeners[ev] || []).push(fn); };
 G.emit = (ev, ...a) => { (G.listeners[ev] || []).forEach(fn => fn(...a)); };
@@ -188,7 +194,7 @@ function makePlayer(name, team, color, isBot, diff) {
     ammo: 0, mag: 0, reloadT: 0, headshots: 0,
     heat: 0, overheated: false, fireCd: 0, charge: 0, charging: false, dashCd: 0, dashT: 0,
     power: { rapid: 0, rico: 0, haste: 0 }, lastHurt: -99, lastFired: -99, recoil: 0, hurtFlash: 0,
-    input: { x: 0, y: 0 }, wantFire: false, wantCharge: false, wantDash: false,
+    input: { x: 0, y: 0 }, pitch: 0, wantFire: false, wantCharge: false, wantDash: false,
     tags: 0, deaths: 0, assists: 0, shots: 0, hitsLanded: 0, streak: 0, bestStreak: 0, zoneTime: 0,
     multiCount: 0, multiT: 0, damagers: new Map(), lastKiller: null,
     ai: isBot ? { thinkT: Math.random() * 0.3, target: null, reaction: 0, path: null, pathT: 0, goal: null, strafe: 1, strafeT: 0, noise: 0, noiseT: 0, lastSeen: null, lastSeenT: -99, wantChargeT: 0, chargeHold: 0, role: Math.random(), stuckT: 0, lx: 0, ly: 0 } : null,
@@ -314,79 +320,141 @@ function spawnPlayer(p, initial) {
 }
 
 /* ---------------------------- effects ---------------------------- */
-function sparks(x, y, color, n, speed, life = 0.5) {
+// z is the height above the floor, used by the first-person renderer (top-down ignores it)
+function sparks(x, y, color, n, speed, life = 0.5, z = 40) {
   for (let i = 0; i < n; i++) {
     const a = Math.random() * TAU, s = speed * (0.3 + Math.random());
-    G.parts.push({ k: 's', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: life * rand(0.5, 1), max: life, size: rand(1.5, 3), color });
+    G.parts.push({ k: 's', x, y, z, vx: Math.cos(a) * s, vy: Math.sin(a) * s, vz: rand(-0.4, 1) * speed * 0.6, life: life * rand(0.5, 1), max: life, size: rand(1.5, 3), color });
   }
 }
-function ring(x, y, color, radius, life = 0.4, width = 3) { G.parts.push({ k: 'r', x, y, life, max: life, radius, color, width }); }
-function glowPuff(x, y, color, size, life = 0.3) { G.parts.push({ k: 'g', x, y, life, max: life, size, color }); }
+function ring(x, y, color, radius, life = 0.4, width = 3, z = 24) { G.parts.push({ k: 'r', x, y, z, life, max: life, radius, color, width }); }
+function glowPuff(x, y, color, size, life = 0.3, z = 40) { G.parts.push({ k: 'g', x, y, z, life, max: life, size, color }); }
 function floatText(x, y, text, color, size = 14) { G.texts.push({ x, y, text, color, size, life: 0.9, max: 0.9 }); }
 function shake(amount) { if (G.settings.shake) G.cam.shake = Math.min(24, G.cam.shake + amount); }
 function audioFor(x, y) {
   const f = G.cam.follow || { x: G.cam.x, y: G.cam.y };
   const d = Math.hypot(x - f.x, y - f.y);
-  return { v: clamp(1 - d / 1500, 0, 1) * (G.attract ? 0.3 : 1), pan: clamp((x - G.cam.x) / 900, -1, 1) };
+  let pan = clamp((x - G.cam.x) / 900, -1, 1);
+  if (G.view === 'fps' && G.human && !G.attract) {
+    // pan relative to where the player is looking
+    const rel = Math.atan2(y - G.human.y, x - G.human.x) - G.human.angle;
+    pan = clamp(Math.sin(rel), -1, 1) * clamp(d / 200, 0, 1);
+  }
+  return { v: clamp(1 - d / 1500, 0, 1) * (G.attract ? 0.3 : 1), pan };
 }
 
 /* ---------------------------- lasers ---------------------------- */
-// a beam is a headshot when it passes through the operator's core
+// Top-down: a beam is a headshot when it passes through the operator's core.
 function isHead(ox, oy, dx, dy, p) { return Math.abs((p.x - ox) * dy - (p.y - oy) * dx) <= SURV.HEAD_R; }
-function traceBeam(shooter, ox, oy, ang, pierce, rico) {
+
+// First person: beams also travel vertically. z = z0 + k * t, where t is distance along the floor.
+// Operators are a body cylinder (floor to BODY_TOP) with a head sphere on top.
+function hitPlayer3D(ox, oy, dx, dy, zs, k, p) {
+  let best = null;
+  // head sphere
+  const fx = ox - p.x, fy = oy - p.y, fz = zs - V3.HEAD_Z;
+  const A = 1 + k * k, B = 2 * (fx * dx + fy * dy + fz * k), C = fx * fx + fy * fy + fz * fz - V3.HEAD_R * V3.HEAD_R;
+  let disc = B * B - 4 * A * C;
+  if (disc >= 0) {
+    const s = Math.sqrt(disc);
+    let t = (-B - s) / (2 * A);
+    if (t < 0) t = (-B + s) / (2 * A);
+    if (t >= 0) best = { t, head: true };
+  }
+  // body cylinder
+  const b = fx * dx + fy * dy, c = fx * fx + fy * fy - p.r * p.r;
+  disc = b * b - c;
+  if (disc >= 0) {
+    const s = Math.sqrt(disc), tIn = -b - s, tOut = -b + s;
+    if (tOut >= 0) {
+      const t0 = Math.max(0, tIn), z0 = zs + k * t0;
+      let t = -1;
+      if (z0 >= 0 && z0 <= V3.BODY_TOP) t = t0;
+      else if (z0 > V3.BODY_TOP && k < 0) { const tc = (V3.BODY_TOP - zs) / k; if (tc >= t0 && tc <= tOut) t = tc; }
+      else if (z0 < 0 && k > 0) { const tc = -zs / k; if (tc >= t0 && tc <= tOut) t = tc; }
+      if (t >= 0 && (!best || t < best.t)) best = { t, head: false };
+    }
+  }
+  return best;
+}
+
+function traceBeam(shooter, ox, oy, ang, pierce, rico, vert) {
   let dx = Math.cos(ang), dy = Math.sin(ang);
   let remaining = CFG.BEAM_LEN, bounces = 0;
   const maxBounce = rico ? 4 : 3;
   const segs = [], hits = [], hitSet = new Set(), bouncePts = [];
+  const k = vert ? vert.k : 0;
+  let zs = vert ? vert.z : 40;
+  const seg = (ex, ey, t) => segs.push([ox, oy, ex, ey, zs, zs + k * t]);
   for (let iter = 0; iter < 8; iter++) {
-    let best = remaining, bn = null, bw = null;
+    let best = remaining, bn = null, bw = null, floor = false;
+    if (vert && k) {
+      // the beam dies when it reaches the floor or flies out of the arena
+      const tEnd = k < 0 ? -zs / k : (V3.CEIL - zs) / k;
+      if (tEnd < best) { best = tEnd; floor = true; }
+    }
     for (const w of G.walls) {
       const h = rayRect(ox, oy, dx, dy, w);
-      if (h && h.t < best) { best = h.t; bn = h; bw = w; }
+      if (h && h.t < best) { best = h.t; bn = h; bw = w; floor = false; }
     }
-    let nearestP = null, nearestT = best;
+    let nearestP = null, nearestT = best, nearestHead = false;
     for (const p of G.players) {
       if (!p.alive || !isEnemy(shooter, p) || hitSet.has(p)) continue;
-      const t = rayCircle(ox, oy, dx, dy, p.x, p.y, p.r + 1);
+      let t, head;
+      if (vert) { const r = hitPlayer3D(ox, oy, dx, dy, zs, k, p); if (!r) continue; t = r.t; head = r.head; }
+      else { t = rayCircle(ox, oy, dx, dy, p.x, p.y, p.r + 1); head = isHead(ox, oy, dx, dy, p); }
       if (t < 0 || t >= best) continue;
-      if (pierce) { hitSet.add(p); hits.push({ p, x: ox + dx * t, y: oy + dy * t, bounces, head: isHead(ox, oy, dx, dy, p) }); }
-      else if (t < nearestT) { nearestT = t; nearestP = p; }
+      if (pierce) { hitSet.add(p); hits.push({ p, x: ox + dx * t, y: oy + dy * t, z: zs + k * t, bounces, head }); }
+      else if (t < nearestT) { nearestT = t; nearestP = p; nearestHead = head; }
     }
     if (nearestP) {
       const ex = ox + dx * nearestT, ey = oy + dy * nearestT;
-      segs.push([ox, oy, ex, ey]);
-      hits.push({ p: nearestP, x: ex, y: ey, bounces, head: isHead(ox, oy, dx, dy, nearestP) });
-      return { segs, hits, bouncePts, end: { x: ex, y: ey, hitPlayer: true } };
+      seg(ex, ey, nearestT);
+      hits.push({ p: nearestP, x: ex, y: ey, z: zs + k * nearestT, bounces, head: nearestHead });
+      return { segs, hits, bouncePts, end: { x: ex, y: ey, z: zs + k * nearestT, hitPlayer: true } };
     }
-    const ex = ox + dx * best, ey = oy + dy * best;
-    segs.push([ox, oy, ex, ey]);
+    const ex = ox + dx * best, ey = oy + dy * best, ez = zs + k * best;
+    seg(ex, ey, best);
     if (bn && (bw.mirror || rico) && bounces < maxBounce) {
       if (bn.nx) dx = -dx; else dy = -dy;
-      ox = ex + bn.nx * 0.6; oy = ey + bn.ny * 0.6;
+      ox = ex + bn.nx * 0.6; oy = ey + bn.ny * 0.6; zs = ez;
       remaining -= best; bounces++;
-      bouncePts.push({ x: ex, y: ey, mirror: bw.mirror });
+      bouncePts.push({ x: ex, y: ey, z: ez, mirror: bw.mirror });
       if (remaining < 10) break;
       continue;
     }
-    return { segs, hits, bouncePts, end: { x: ex, y: ey, nx: bn ? bn.nx : 0, ny: bn ? bn.ny : 0 } };
+    return { segs, hits, bouncePts, end: { x: ex, y: ey, z: ez, floor, nx: bn ? bn.nx : 0, ny: bn ? bn.ny : 0 } };
   }
   const last = segs[segs.length - 1];
-  return { segs, hits, bouncePts, end: { x: last[2], y: last[3] } };
+  return { segs, hits, bouncePts, end: { x: last[2], y: last[3], z: last[5] } };
+}
+
+// vertical aim for a shot in first person (null in top-down)
+function beamVert(p) {
+  if (G.view !== 'fps' || G.attract) return null;
+  if (!p.isBot) return { z: V3.EYE, k: Math.tan(p.pitch || 0) };
+  const t = p.ai && p.ai.target;
+  if (!t || !t.alive) return { z: V3.GUN_Z, k: 0 };
+  const dist = Math.max(30, Math.hypot(t.x - p.x, t.y - p.y));
+  const aimZ = p.aimHead ? V3.HEAD_Z : V3.BODY_AIM + (p.ai.noise || 0) * 40;
+  return { z: V3.GUN_Z, k: (aimZ - V3.GUN_Z) / dist };
 }
 
 function fireBeam(p, charged, chargeAmt, angOverride) {
   const ang = angOverride == null ? p.angle : angOverride;
-  const res = traceBeam(p, p.x, p.y, ang, charged, p.power.rico > 0);
+  const vert = beamVert(p);
+  const res = traceBeam(p, p.x, p.y, ang, charged, p.power.rico > 0, vert);
   const muzzle = p.r + 12;
   const s0 = res.segs[0];
   const l0 = Math.hypot(s0[2] - s0[0], s0[3] - s0[1]);
   if (l0 > muzzle) { s0[0] += Math.cos(ang) * muzzle; s0[1] += Math.sin(ang) * muzzle; }
   const color = p.color;
   const width = charged ? 4 + chargeAmt * 6 : 2.4;
-  G.beams.push({ segs: res.segs, color, width, life: charged ? 0.4 : 0.14, max: charged ? 0.4 : 0.14, charged });
-  glowPuff(s0[0], s0[1], color, charged ? 60 : 30, 0.12);
-  for (const b of res.bouncePts) { glowPuff(b.x, b.y, '#ffffff', 26, 0.2); sparks(b.x, b.y, color, 4, 160, 0.25); }
-  if (!res.end.hitPlayer) { sparks(res.end.x, res.end.y, color, charged ? 12 : 5, 200, 0.3); glowPuff(res.end.x, res.end.y, color, charged ? 40 : 18, 0.15); }
+  G.beams.push({ segs: res.segs, color, width, life: charged ? 0.4 : 0.14, max: charged ? 0.4 : 0.14, charged, shooter: p });
+  // in first person your own muzzle flash is drawn on the weapon model instead
+  if (!(p === G.human && G.view === 'fps' && !G.attract)) glowPuff(s0[0], s0[1], color, charged ? 60 : 30, 0.12, s0[4]);
+  for (const b of res.bouncePts) { glowPuff(b.x, b.y, '#ffffff', 26, 0.2, b.z); sparks(b.x, b.y, color, 4, 160, 0.25, b.z); }
+  if (!res.end.hitPlayer) { sparks(res.end.x, res.end.y, color, charged ? 12 : 5, 200, 0.3, res.end.z); glowPuff(res.end.x, res.end.y, color, charged ? 40 : 18, 0.15, res.end.z); }
   p.shots++; p.lastFired = G.time; p.recoil = 1;
   const a = audioFor(p.x, p.y);
   if (charged) { Sound.sfx.charged(a.v, a.pan); if (p === G.cam.follow) shake(6 + chargeAmt * 6); }
@@ -397,9 +465,9 @@ function fireBeam(p, charged, chargeAmt, angOverride) {
   for (const h of res.hits) {
     const head = surv && h.head;
     const dmg = surv ? (head ? SURV.HEAD_DMG : SURV.BODY_DMG) : charged ? 35 + 65 * chargeAmt : CFG.DMG;
-    sparks(h.x, h.y, head ? '#ffe93d' : h.p.color, charged || head ? 18 : 9, 260, 0.4);
-    sparks(h.x, h.y, '#ffffff', 4, 180, 0.2);
-    if (head) ring(h.x, h.y, '#ffe93d', 26, 0.25, 2);
+    sparks(h.x, h.y, head ? '#ffe93d' : h.p.color, charged || head ? 18 : 9, 260, 0.4, h.z);
+    sparks(h.x, h.y, '#ffffff', 4, 180, 0.2, h.z);
+    if (head) ring(h.x, h.y, '#ffe93d', 26, 0.25, 2, h.z);
     damage(h.p, dmg, p, { charged, bounces: h.bounces, fromX: p.x, fromY: p.y, head });
   }
 }
@@ -574,7 +642,8 @@ function botAimAngle(b) {
   if (!t) return b.angle;
   const base = Math.atan2(t.y - b.y, t.x - b.x);
   const dist = Math.max(40, Math.hypot(t.x - b.x, t.y - b.y));
-  if (Math.random() < SURV.BOT_HEAD_CHANCE) return base;
+  b.aimHead = Math.random() < SURV.BOT_HEAD_CHANCE;
+  if (b.aimHead) return base;
   const off = rand(SURV.HEAD_R + 2, t.r - 2) * (Math.random() < 0.5 ? -1 : 1);
   return base + Math.asin(clamp(off / dist, -1, 1));
 }
@@ -870,15 +939,24 @@ function update(rdt) {
     if (K.KeyS || K.ArrowDown) iy += 1;
     if (K.KeyA || K.ArrowLeft) ix -= 1;
     if (K.KeyD || K.ArrowRight) ix += 1;
+    if (G.view === 'fps') {
+      // mouse look; WASD relative to where you face
+      h.angle += Input.lookX * Input.sens;
+      h.pitch = clamp(h.pitch - Input.lookY * Input.sens, -V3.PITCH_MAX, V3.PITCH_MAX);
+      const fwd = -iy, side = ix, ca = Math.cos(h.angle), sa = Math.sin(h.angle);
+      ix = ca * fwd - sa * side; iy = sa * fwd + ca * side;
+    }
     const l = Math.hypot(ix, iy);
     h.input.x = l ? ix / l : 0; h.input.y = l ? iy / l : 0;
-    const w = screenToWorld(Input.mx, Input.my);
-    h.angle = Math.atan2(w.y - h.y, w.x - h.x);
+    if (G.view !== 'fps') {
+      const w = screenToWorld(Input.mx, Input.my);
+      h.angle = Math.atan2(w.y - h.y, w.x - h.x);
+    }
     h.wantFire = Input.lmb; h.wantCharge = Input.rmb;
     if (Input.dash) h.wantDash = true;
     if (Input.reload) h.wantReload = true;
   }
-  Input.dash = false; Input.reload = false;
+  Input.dash = false; Input.reload = false; Input.lookX = 0; Input.lookY = 0;
 
   if (G.state !== 'over' || G.slowmo > 0) {
     for (const p of G.players) if (p.ai && p.alive && G.state !== 'countdown') botUpdate(p, dt);
@@ -897,7 +975,11 @@ function update(rdt) {
     const q = G.parts[i];
     q.life -= dt;
     if (q.life <= 0) { G.parts.splice(i, 1); continue; }
-    if (q.k === 's') { q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= 1 - 4 * dt; q.vy *= 1 - 4 * dt; }
+    if (q.k === 's') {
+      q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= 1 - 4 * dt; q.vy *= 1 - 4 * dt;
+      q.z += q.vz * dt; q.vz -= 500 * dt;
+      if (q.z < 0) { q.z = 0; q.vz *= -0.35; }
+    }
   }
   for (let i = G.texts.length - 1; i >= 0; i--) { const t = G.texts[i]; t.life -= dt; t.y -= 40 * dt; if (t.life <= 0) G.texts.splice(i, 1); }
   for (let i = G.dmgInd.length - 1; i >= 0; i--) if ((G.dmgInd[i].t -= rdt * 1.2) <= 0) G.dmgInd.splice(i, 1);
@@ -977,8 +1059,16 @@ function screenToWorld(sx, sy) {
 
 function render() {
   if (!floorPattern) makeFloorPattern();
+  if (typeof FPS !== 'undefined') FPS.frame(G.lastDt || 1 / 60);
   const cam = G.cam, z = cam.zoom;
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  if (fpsActive()) {
+    // the 3D renderer draws the world; this canvas only carries the HUD layer on top
+    ctx.clearRect(0, 0, VW, VH);
+    FPS.overlay(ctx, VW, VH);
+    drawScreenHud();
+    return;
+  }
   ctx.fillStyle = '#020309'; ctx.fillRect(0, 0, VW, VH);
   if (!G.map) return;
   const sx = cam.shake ? rand(-cam.shake, cam.shake) * 0.5 : 0, sy = cam.shake ? rand(-cam.shake, cam.shake) * 0.5 : 0;
@@ -1227,14 +1317,16 @@ function drawPlayer(p, bloom) {
   }
 }
 
+function fpsActive() { return G.view === 'fps' && !G.attract && !!G.human && !!G.map && typeof FPS !== 'undefined' && FPS.ready; }
 function drawScreenHud() {
   const h = G.human;
-  const mx = Input.mx, my = Input.my;
-  // damage direction indicators
+  const fp = fpsActive();
+  const mx = fp ? VW / 2 : Input.mx, my = fp ? VH / 2 : Input.my;
+  // damage direction indicators (first person: relative to where you look, forward = up)
   const z = G.cam.zoom;
-  const hx = (h.x - G.cam.x) * z + VW / 2, hy = (h.y - G.cam.y) * z + VH / 2;
+  const hx = fp ? VW / 2 : (h.x - G.cam.x) * z + VW / 2, hy = fp ? VH / 2 : (h.y - G.cam.y) * z + VH / 2;
   for (const d of G.dmgInd) {
-    ctx.save(); ctx.translate(hx, hy); ctx.rotate(d.ang);
+    ctx.save(); ctx.translate(hx, hy); ctx.rotate(fp ? d.ang - h.angle - Math.PI / 2 : d.ang);
     ctx.globalAlpha = clamp(d.t, 0, 1);
     const gr = ctx.createLinearGradient(70, 0, 110, 0);
     gr.addColorStop(0, 'rgba(255,45,111,0)'); gr.addColorStop(1, 'rgba(255,45,111,0.9)');
@@ -1333,6 +1425,7 @@ let last = performance.now(), fpsAcc = 0, fpsFrames = 0, fpsVal = 60;
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
+  G.lastDt = dt;
   update(dt);
   render();
   if (!G.attract && G.human) renderMinimap();

@@ -8,8 +8,8 @@ const store = {
   set(k, v) { try { localStorage.setItem('laserz.' + k, JSON.stringify(v)); } catch (e) { /* storage unavailable */ } },
 };
 
-const setup = Object.assign({ version: 1, callsign: 'OPERATOR', mode: 'tdm', map: 'foundry', diff: 'veteran', players: 8, minutes: 5 }, store.get('setup', {}));
-const settings = Object.assign({ master: 80, sfx: 80, music: 45, shake: true, voice: true, bloom: true, fps: false }, store.get('settings', {}));
+const setup = Object.assign({ version: 1, view: 'top', callsign: 'OPERATOR', mode: 'tdm', map: 'foundry', diff: 'veteran', players: 8, minutes: 5 }, store.get('setup', {}));
+const settings = Object.assign({ master: 80, sfx: 80, music: 45, sens: 40, shake: true, voice: true, bloom: true, fps: false }, store.get('settings', {}));
 const career = Object.assign({ matches: 0, wins: 0, tags: 0, streak: 0, bestWave: 0, bestScore: 0 }, store.get('career', {}));
 const RANKS = [[0, 'RECRUIT'], [10, 'CADET'], [40, 'OPERATIVE'], [100, 'SPECIALIST'], [200, 'VANGUARD'], [400, 'ELITE'], [750, 'PHANTOM'], [1200, 'LEGEND']];
 const TIPS = [
@@ -49,6 +49,7 @@ function initMenu() {
   requestAnimationFrame(() => mapCards.querySelectorAll('.card').forEach(c => drawMapPreview(c.querySelector('canvas'), c.dataset.map)));
 
   segment('diff-seg', 'diff', v => v);
+  segment('view-seg', 'view', v => v);
   segment('time-seg', 'minutes', v => +v);
 
   document.querySelectorAll('#version-switch button').forEach(b => b.addEventListener('click', () => {
@@ -78,6 +79,7 @@ function refreshMenu() {
   document.querySelectorAll('#map-cards .card').forEach(c => c.classList.toggle('active', c.dataset.map === setup.map));
   document.querySelectorAll('#diff-seg button').forEach(b => b.classList.toggle('active', b.dataset.v === setup.diff));
   document.querySelectorAll('#time-seg button').forEach(b => b.classList.toggle('active', +b.dataset.v === setup.minutes));
+  document.querySelectorAll('#view-seg button').forEach(b => b.classList.toggle('active', b.dataset.v === setup.view));
   $('bots-val').textContent = setup.players;
   document.querySelectorAll('#version-switch button').forEach(b => b.classList.toggle('active', +b.dataset.version === setup.version));
   document.body.classList.toggle('v2', setup.version === 2);
@@ -140,9 +142,43 @@ function deploy() {
   $('hud').classList.remove('hidden');
   document.body.classList.add('playing');
   const mode = setup.version === 2 ? 'survival' : setup.mode;
+  G.view = setup.view === 'fps' && FPS.ready ? 'fps' : 'top';
+  if (setup.view === 'fps' && !FPS.ready) toast('FIRST PERSON NEEDS WEBGL · USING TOP-DOWN');
+  lockPointer();
   G.startMatch({ mode, map: setup.map, diff: setup.diff, players: setup.players, minutes: setup.minutes, callsign: setup.callsign }, false);
   Sound.playMusic('battle');
   hudInit();
+}
+
+/* ---------------------------- first-person pointer lock ---------------------------- */
+let ignoreUnlock = false;
+function lockPointer() {
+  if (G.view !== 'fps' || document.pointerLockElement === canvas) return;
+  try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* not available */ }
+}
+function unlockPointer() {
+  if (!document.pointerLockElement) return;
+  ignoreUnlock = true;
+  document.exitPointerLock();
+}
+document.addEventListener('pointerlockchange', () => {
+  if (document.pointerLockElement) return;
+  if (ignoreUnlock) { ignoreUnlock = false; return; }
+  // Esc releases the mouse in first person: treat it as pause
+  if (G.view === 'fps') pauseGame();
+});
+function setView(v) {
+  if (v === 'fps' && !FPS.ready) { toast('FIRST PERSON NEEDS WEBGL'); return; }
+  G.view = v; setup.view = v; saveSetup(); refreshMenu();
+  if (v === 'fps') { lockPointer(); if (G.human) G.human.pitch = 0; }
+  else unlockPointer();
+  toast(v === 'fps' ? 'FIRST-PERSON VIEW' : 'TOP-DOWN VIEW');
+}
+let toastTimer = null;
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 1600);
 }
 
 function pauseGame() {
@@ -151,6 +187,7 @@ function pauseGame() {
   Input.lmb = Input.rmb = false; Input.keys = {};
   Sound.chargeStop();
   document.body.classList.remove('playing');
+  unlockPointer();
   show('pause');
 }
 function resumeGame() {
@@ -159,9 +196,11 @@ function resumeGame() {
   show(null);
   document.querySelectorAll('.modal').forEach(m => m.classList.add('hidden'));
   document.body.classList.add('playing');
+  lockPointer();
 }
 function toMenu() {
   Sound.chargeStop();
+  unlockPointer();
   document.body.classList.remove('playing');
   $('hud').classList.add('hidden');
   $('scoreboard').classList.add('hidden');
@@ -195,6 +234,7 @@ function applySettings() {
   G.settings.shake = settings.shake;
   G.settings.bloom = settings.bloom;
   G.settings.fps = settings.fps;
+  Input.sens = 0.0006 + settings.sens * 0.00005;
   $('fps').classList.toggle('hidden', !settings.fps);
   store.set('settings', settings);
 }
@@ -226,6 +266,7 @@ window.addEventListener('keydown', e => {
   if (e.code === 'Space' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') { if (!e.repeat) Input.dash = true; e.preventDefault(); }
   if (e.code === 'KeyE') Input.rmb = true;
   if (e.code === 'KeyR' && !e.repeat) Input.reload = true;
+  if (e.code === 'KeyV' && !e.repeat && !G.attract && G.human && G.state !== 'over') setView(G.view === 'fps' ? 'top' : 'fps');
   Input.keys[e.code] = true;
 });
 window.addEventListener('keyup', e => {
@@ -234,9 +275,15 @@ window.addEventListener('keyup', e => {
   if (e.code === 'KeyE') Input.rmb = false;
 });
 window.addEventListener('blur', () => { Input.keys = {}; Input.lmb = Input.rmb = false; if (!G.attract) pauseGame(); });
-window.addEventListener('mousemove', e => { Input.mx = e.clientX; Input.my = e.clientY; });
+window.addEventListener('mousemove', e => {
+  Input.mx = e.clientX; Input.my = e.clientY;
+  if (G.view === 'fps' && !G.attract && (G.state === 'playing' || G.state === 'countdown')) {
+    Input.lookX += e.movementX || 0; Input.lookY += e.movementY || 0;
+  }
+});
 canvas.addEventListener('mousedown', e => {
   Sound.init();
+  if (G.view === 'fps' && !G.attract && G.state !== 'paused') lockPointer();
   if (e.button === 0) Input.lmb = true;
   if (e.button === 2) Input.rmb = true;
 });
@@ -530,6 +577,7 @@ function renderScoreboard() {
 /* ---------------------------- results ---------------------------- */
 G.on('over', result => {
   if (G.attract) return;
+  unlockPointer();
   const h = G.human;
   document.body.classList.remove('playing');
   $('hud').classList.add('hidden');
