@@ -254,7 +254,7 @@ const FPS = (() => {
       const blink = p.spawnProt > 0 && Math.floor(G.time * 12) % 2 === 0;
       m.g.visible = p.alive && !blink;
       if (!m.g.visible) continue;
-      m.g.position.set(p.x, 0, p.y);
+      m.g.position.set(p.x, p.z, p.y);
       m.g.rotation.y = -p.angle;
       const f = p.hurtFlash;
       m.bodyMat.emissive.setRGB(f * 0.8, f * 0.8, f * 0.8);
@@ -430,10 +430,10 @@ const FPS = (() => {
       m.visible = on;
       if (!on) continue;
       const f = Math.min(1, b.ai.lock / SURV.BOT_LOCK);
-      tmp.set(b.x + Math.cos(b.angle) * (b.r + 18), V3.GUN_Z, b.y + Math.sin(b.angle) * (b.r + 18));
+      tmp.set(b.x + Math.cos(b.angle) * (b.r + 18), V3.GUN_Z + b.z, b.y + Math.sin(b.angle) * (b.r + 18));
       // stop short of you so the line reads as "coming at you" instead of cutting through the view
       const dd = Math.max(1, Math.hypot(b.x - h.x, b.y - h.y)), stop = Math.min(90, dd * 0.5);
-      tmp2.set(h.x + (b.x - h.x) / dd * stop, 36, h.y + (b.y - h.y) / dd * stop);
+      tmp2.set(h.x + (b.x - h.x) / dd * stop, 36 + h.z, h.y + (b.y - h.y) / dd * stop);
       const len = tmp.distanceTo(tmp2);
       m.position.copy(tmp).add(tmp2).multiplyScalar(0.5);
       m.lookAt(tmp2);
@@ -455,7 +455,7 @@ const FPS = (() => {
     // camera
     const speed = Math.min(1, Math.hypot(h.vx, h.vy) / CFG.SPEED);
     bobT += dt * (4 + speed * 8);
-    let eye = V3.EYE + Math.sin(bobT * 2) * 1.1 * speed, roll = 0;
+    let eye = V3.EYE + h.z + (h.z > 0 ? 0 : Math.sin(bobT * 2) * 1.1 * speed), roll = 0;
     if (!h.alive) {
       deathT += dt;
       const f = Math.min(1, deathT * 2.2);
@@ -497,7 +497,7 @@ const FPS = (() => {
       if (p === h || !p.alive || !inFront(h, p.x, p.y)) continue;
       const enemy = isEnemy(h, p);
       if (enemy && segBlocked(h.x, h.y, p.x, p.y, 0)) continue;
-      const s = project(p.x, V3.HEAD_Z + 16, p.y, VW, VH);
+      const s = project(p.x, V3.HEAD_Z + 16 + p.z, p.y, VW, VH);
       if (!s) continue;
       const d = Math.hypot(p.x - h.x, p.y - h.y);
       const k = clamp(1.4 - d / 1400, 0.55, 1.1);

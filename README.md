@@ -1,47 +1,38 @@
 # LASERZ — Neon Arena Tag
 
-A fast, top-down laser tag arena shooter that runs in the browser. It has no dependencies and no build step.
+A fast laser tag arena shooter that runs in the browser. You play it top-down or in first person, against bots or with friends online. There is no build step.
 
 ## Play
 
-Open `index.html` in any modern browser. You can also serve the folder:
+Serve the folder and open it in a modern browser:
 
 ```bash
 python3 -m http.server 8000   # then visit http://localhost:8000
 ```
 
-## Controls
+Opening `index.html` straight from disk also works for solo play. Google sign-in needs the page served over `http(s)`.
 
-| Input | Action |
+The first screen is the **login page**. Sign in with Google, or continue as a guest. Either way you get a permanent **player ID** such as `LZ-7K3F-Q92D`, and then you land on your **dashboard**.
+
+## Dashboard
+
+- **Play tab:** your rank and headline numbers, the game modes, and your recent matches.
+- **Stats tab** (or the **STATS →** button):
+  - KPI tiles: matches, win rate, tags, K/D, accuracy, headshots, best streak and time played
+  - charts of tags and accuracy per match (hover for details) and matches by mode
+  - personal bests and a full match history
+  - a filter by game mode
+
+### Game modes
+
+| Mode | What it is |
 | --- | --- |
-| `W` `A` `S` `D` / arrows | Move |
-| Mouse | Aim (top-down) / look (first person) |
-| Left click (hold) | Fire laser |
-| Right click or `E` (hold) | Overcharge. Release to fire a piercing beam; a full charge tags in one hit |
-| `Space` / `Shift` | Dash |
-| `R` | Reload (Lone Wolf) |
-| `V` | Switch between top-down and first-person view |
-| `Tab` | Scoreboard |
-| `Esc` | Pause |
+| **Arena Tag** (version 1) | Team Tag, Free-for-All or Zone Control against bots |
+| **Lone Wolf** (version 2) | Just you against waves of aimbots, with one life |
+| **Bot Rush** | 30 seconds: tag as many aimbots as you can |
+| **Online** | Host a lobby or join a friend's by their player ID |
 
-## Camera: top-down or first person
-
-Next to the **DEPLOY** button, pick **TOP-DOWN** or **FIRST PERSON**. Press `V` during a match to switch.
-
-In first person:
-
-- **Controls:** the mouse turns and looks up and down. Click the game to capture the mouse, and press `Esc` to release it (this also pauses). `W` `A` `S` `D` move you relative to where you're facing. Mouse sensitivity is in Settings.
-- **Shots travel in 3D.** Aim at the glowing head for a headshot (Lone Wolf). Aim too high and you miss; aim too low and you hit the floor.
-- **Warnings:** in Lone Wolf, red arcs around the crosshair point toward every bot locking onto you. The HUD shows `LOCK-ON`, then `INCOMING FIRE`.
-
-The 3D view uses [Three.js](https://threejs.org) r128. A copy is included in `vendor/three/`, so it works offline with no build step.
-
-## Two versions
-
-Pick a version at the top of the main menu.
-
-- **Version 1 · Arena Tag:** the original game, with team, free-for-all and zone modes.
-- **Version 2 · Lone Wolf:** just you against waves of aimbot bots. You have one life.
+In Lone Wolf and Bot Rush:
 
 | | You | Aimbots |
 | --- | --- | --- |
@@ -50,33 +41,90 @@ Pick a version at the top of the main menu.
 | Reload | 2 s (`R`, or automatic when empty) | 4 s |
 | Aim | yours | perfect: they never miss |
 
-- **Headshot:** hit the glowing core of an operator for **50** damage. A body hit does **25**.
-- **Bot warning:** a red sight line shows a bot locking on, and it fires 0.6 s later. An orange ring shows a bot reloading, which is your window to push.
-- **Waves:** each wave adds a bot. Clearing a wave restores your vest.
+- **Headshots:** a headshot does **50** damage and a body hit does **25**.
+- **Bot warning:** a bot shows a red lock-on line for 0.6 s before it fires.
+- **Bot Rush:** keeps 3 aimbots in the arena. If you're tagged you're back in 1.2 s, but the clock keeps running.
 
-These numbers are all in `SURV` at the top of `js/game.js`.
+These numbers live in `SURV` and `RUSH` at the top of `js/game.js`.
+
+## Controls
+
+| Input | Action |
+| --- | --- |
+| `W` `A` `S` `D` / arrows | Move |
+| Mouse | Aim (top-down) / look (first person) |
+| Left click (hold) | Fire laser |
+| Right click or `E` (hold) | Overcharge (Arena Tag). Release to fire a piercing beam; a full charge tags in one hit |
+| `Space` | **Big jump**, about 2.6 m high. In first person it lifts you over low shots |
+| `Shift` / `Q` | Dash |
+| `R` | Reload (Lone Wolf, Bot Rush) |
+| `V` | Switch between top-down and first-person view |
+| `Tab` | Scoreboard |
+| `Esc` | Pause (in first person it also releases the mouse) |
+
+## First person
+
+Pick **CAMERA → FIRST PERSON** on the setup screen or in the lobby, or press `V` in a match.
+
+- **Shots travel in 3D.** A headshot means hitting the glowing head; aim too high and you miss, too low and you hit the floor. Jumping lifts your whole hitbox.
+- **Lock-on warnings:** in Lone Wolf and Bot Rush, red arcs around the crosshair point to bots locking onto you.
+- **Each player picks their own view online.** Your camera decides how your own shots travel.
+
+The 3D view uses [Three.js](https://threejs.org) r128, included in `vendor/three/`.
+
+## Online play
+
+1. One player clicks **HOST A LOBBY** on the dashboard and shares the **Lobby ID** shown (their player ID).
+2. Friends type that ID into **JOIN**. Dashes, spaces and capitals don't matter.
+3. The host picks the mode (Team Tag, Free-for-All or Zone Control), arena, length and bots to fill, can swap players between teams, and presses **START MATCH**. Up to 12 operators can play.
+
+How it works:
+
+- **Direct connections:** players connect peer to peer over WebRTC using [PeerJS](https://peerjs.com), included in `vendor/peerjs/`. You don't need your own server.
+- **Matchmaking:** by default, players find each other through the free public PeerJS server.
+- **Running your own matchmaking server:** to use your own, run `npm i peer && npx peerjs --port 9000` and set `peer` in `js/config.js`. For a quick test you can also add `?peer=host:port/` to the URL.
+- **Who runs the match:** the host's browser runs the match, bots included. Guests send their movement and trigger about 30 times a second and get the match state about 20 times a second.
+
+Limits:
+
+- **Strict networks:** a few very strict networks (some offices and schools, some mobile carriers) block direct WebRTC connections. Those need a TURN relay, which this project doesn't include.
+- **Trust:** guests' positions are trusted, within speed limits. That's fine among friends, but it isn't cheat-proof.
+
+## Turning on Google sign-in
+
+Google sign-in needs a free OAuth Client ID that belongs to whoever hosts the game:
+
+1. Open [Google Cloud Console → Credentials](https://console.cloud.google.com/apis/credentials).
+2. Choose **Create credentials → OAuth client ID → Web application**.
+3. Under **Authorized JavaScript origins**, add every address you serve the game from, e.g. `http://localhost:8000` or `https://<you>.github.io`.
+4. Paste the client ID into `googleClientId` in `js/config.js`.
+
+Until then the login page explains that Google sign-in isn't set up and offers guest play.
+
+Your player ID comes from your Google account, so it's the same on every device you sign in on. Your stats, though, are saved in each browser separately. There is no game server, so the Google token is only used to read your name and picture and to derive that ID; it isn't verified by a backend. Stats and match history are stored per player ID in the browser's local storage.
 
 ## Features
 
-- **3 modes:** Team Tag, Free-for-All and Zone Control.
-- **3 arenas:** Foundry, Prism and Void. Each has **mirror walls** that reflect lasers, so you can bank shots around corners.
-- **Laser heat:** fire in bursts or overheat. The **overcharge** beam pierces every operator in its path, and the **dash** helps you break an enemy's aim.
-- **Power-ups:** Rapid Fire, Overshield, Ricochet (every wall reflects) and Haste.
-- **Bots** find their way around walls, strafe, dodge, grab power-ups and fight over the zone. There are 4 skill levels, from Rookie to Insane.
-- **Announcer:** multi-tags, streaks, Bank Shot, Long Shot, Revenge, Shutdown and First Tag, with an optional voice announcer.
-- **HUD:** vest integrity, heat gauge, ability cooldowns, kill feed, radar (enemies show up only while they fire), damage direction indicators and hitmarkers.
+- **3 arenas** with **mirror walls** that reflect lasers, so you can bank shots around corners.
+- **Laser heat, overcharge, dash and a big jump.**
+- **Power-ups:** Rapid Fire, Overshield, Ricochet and Haste.
+- **Bots** find their way around walls, strafe, dodge (with dashes and jumps), grab power-ups and fight over the zone. There are 4 skill levels.
+- **Announcer and HUD:** multi-tags, streaks, Bank Shot, Revenge and more; heat, ammo and ability gauges; kill feed; radar; hit markers.
 - **Sound:** all effects and the music are synthesized live with WebAudio.
-- **Career stats and rank** are saved locally.
 
 ## Structure
 
 ```
-index.html      markup for the menus and HUD
-css/style.css   UI styling
-js/audio.js     synthesized sound effects and music sequencer
-js/maps.js      arena layouts and map previews
-js/game.js      simulation, AI (A* navigation), lasers and top-down rendering
-js/fps.js       first-person 3D renderer (Three.js) and its HUD overlay
-vendor/three/   Three.js r128 plus the bloom post-processing passes (MIT)
-js/ui.js        menus, HUD, announcer, scoreboard, results and settings
+index.html         login, dashboard, lobby, setup, HUD and results markup
+css/style.css      UI styling
+js/config.js       Google Client ID and PeerJS server settings
+js/audio.js        synthesized sound effects and music
+js/maps.js         arena layouts and map previews
+js/game.js         simulation, AI, lasers, modes and top-down rendering
+js/fps.js          first-person 3D renderer (Three.js)
+js/net.js          online lobby and match sync (PeerJS)
+js/stats.js        profile and player ID, Google sign-in, match history, stats charts
+js/ui.js           screens, HUD, announcer, scoreboard, results and settings
+vendor/three/      Three.js r128 and its bloom passes (MIT)
+vendor/peerjs/     PeerJS 1.5.5 (MIT)
 ```

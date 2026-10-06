@@ -10,7 +10,14 @@ const store = {
 
 const setup = Object.assign({ version: 1, view: 'top', callsign: 'OPERATOR', mode: 'tdm', map: 'foundry', diff: 'veteran', players: 8, minutes: 5 }, store.get('setup', {}));
 const settings = Object.assign({ master: 80, sfx: 80, music: 45, sens: 40, shake: true, voice: true, bloom: true, fps: false }, store.get('settings', {}));
-const career = Object.assign({ matches: 0, wins: 0, tags: 0, streak: 0, bestWave: 0, bestScore: 0 }, store.get('career', {}));
+// career totals are kept per player ID
+const CAREER0 = { matches: 0, wins: 0, tags: 0, streak: 0, bestWave: 0, bestScore: 0, bestRush: 0 };
+let career = Object.assign({}, CAREER0);
+function loadCareer() {
+  const id = Profile.current ? Profile.current.id : 'anon';
+  career = Object.assign({}, CAREER0, store.get('career.' + id, null) || {});
+}
+function saveCareer() { store.set('career.' + (Profile.current ? Profile.current.id : 'anon'), career); }
 const RANKS = [[0, 'RECRUIT'], [10, 'CADET'], [40, 'OPERATIVE'], [100, 'SPECIALIST'], [200, 'VANGUARD'], [400, 'ELITE'], [750, 'PHANTOM'], [1200, 'LEGEND']];
 const TIPS = [
   'Mirror walls bounce every laser. Aim at them to tag enemies hiding around corners.',
@@ -23,16 +30,17 @@ const TIPS = [
   'In Zone Control, more teammates inside the zone score faster, up to 3.',
 ];
 
-let screen = 'menu';
+let screen = 'login';
 let uiScale = 1;
 
 /* ---------------------------- menu ---------------------------- */
 function initMenu() {
-  $('callsign').value = setup.callsign;
   $('callsign').addEventListener('input', e => {
-    setup.callsign = (e.target.value.toUpperCase().replace(/[^A-Z0-9_\- ]/g, '').trim() || 'OPERATOR').slice(0, 12);
+    setup.callsign = Profile.callsign(e.target.value);
+    Profile.rename(setup.callsign);
     saveSetup(); renderLineup();
   });
+  $('setup-back').addEventListener('click', () => { Sound.sfx.uiSelect(); goDashboard(); });
 
   document.querySelectorAll('#mode-cards .card').forEach(c => c.addEventListener('click', () => {
     setup.mode = c.dataset.mode; saveSetup(); refreshMenu(); Sound.sfx.uiSelect(); restartAttract();
@@ -51,10 +59,6 @@ function initMenu() {
   segment('diff-seg', 'diff', v => v);
   segment('view-seg', 'view', v => v);
   segment('time-seg', 'minutes', v => +v);
-
-  document.querySelectorAll('#version-switch button').forEach(b => b.addEventListener('click', () => {
-    setup.version = +b.dataset.version; saveSetup(); refreshMenu(); Sound.sfx.uiSelect();
-  }));
 
   const bots = $('bots');
   bots.value = setup.players;
@@ -81,9 +85,13 @@ function refreshMenu() {
   document.querySelectorAll('#time-seg button').forEach(b => b.classList.toggle('active', +b.dataset.v === setup.minutes));
   document.querySelectorAll('#view-seg button').forEach(b => b.classList.toggle('active', b.dataset.v === setup.view));
   $('bots-val').textContent = setup.players;
-  document.querySelectorAll('#version-switch button').forEach(b => b.classList.toggle('active', +b.dataset.version === setup.version));
-  document.body.classList.toggle('v2', setup.version === 2);
-  $('deploy').querySelector('span').textContent = setup.version === 2 ? 'GO SOLO' : 'DEPLOY';
+  // version 1 = Arena Tag, 2 = Lone Wolf, 3 = Bot Rush
+  document.body.classList.toggle('v2', setup.version === 2 || setup.version === 3);
+  document.body.classList.toggle('v3', setup.version === 3);
+  const titles = { 1: ['VERSION 1', 'ARENA TAG'], 2: ['VERSION 2', 'LONE WOLF'], 3: ['30 SECONDS', 'BOT RUSH'] };
+  const [kick, title] = titles[setup.version] || titles[1];
+  $('setup-kicker').textContent = kick; $('setup-title').textContent = title;
+  $('deploy').querySelector('span').textContent = setup.version === 1 ? 'DEPLOY' : setup.version === 2 ? 'GO SOLO' : 'START RUSH';
   renderLineup();
 }
 
@@ -103,11 +111,16 @@ function renderLineup() {
 }
 
 function refreshCareer() {
+  // match history is the source of truth; career keeps the personal bests
+  const S = summarize(History.all());
+  career.matches = S.matches; career.wins = S.wins; career.tags = S.tags; career.streak = S.bestStreak;
+  career.bestRush = Math.max(career.bestRush || 0, S.bestRush);
   $('car-matches').textContent = career.matches;
   $('car-wins').textContent = career.wins;
   $('car-tags').textContent = career.tags;
   $('car-streak').textContent = career.streak;
   $('v2-best').textContent = career.bestWave ? `WAVE ${career.bestWave} · ${career.bestScore} PTS` : '—';
+  $('rush-best').textContent = career.bestRush ? `${career.bestRush} TAGS` : '—';
   let idx = 0;
   RANKS.forEach((r, i) => { if (career.tags >= r[0]) idx = i; });
   $('car-rank').textContent = RANKS[idx][1];
@@ -121,14 +134,16 @@ function refreshCareer() {
 
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
+const SCREENS = ['login', 'dash', 'menu', 'lobby', 'pause', 'results'];
 function show(id) {
-  ['menu', 'pause', 'results'].forEach(s => $(s).classList.toggle('hidden', s !== id));
+  SCREENS.forEach(s => $(s).classList.toggle('hidden', s !== id));
   screen = id;
 }
+const inMenus = () => screen === 'login' || screen === 'dash' || screen === 'menu' || screen === 'lobby';
 
 /* ---------------------------- match lifecycle ---------------------------- */
 function restartAttract() {
-  if (screen !== 'menu') return;
+  if (!inMenus()) return;
   const n = setup.mode === 'ffa' ? 8 : 8;
   G.startMatch({ mode: setup.mode, map: setup.map, diff: 'elite', players: n, minutes: 99, callsign: 'CPU' }, true);
 }
@@ -141,7 +156,8 @@ function deploy() {
   document.querySelectorAll('.modal').forEach(m => m.classList.add('hidden'));
   $('hud').classList.remove('hidden');
   document.body.classList.add('playing');
-  const mode = setup.version === 2 ? 'survival' : setup.mode;
+  if (Net.role) Net.leave(true);
+  const mode = setup.version === 2 ? 'survival' : setup.version === 3 ? 'rush' : setup.mode;
   G.view = setup.view === 'fps' && FPS.ready ? 'fps' : 'top';
   if (setup.view === 'fps' && !FPS.ready) toast('FIRST PERSON NEEDS WEBGL · USING TOP-DOWN');
   lockPointer();
@@ -183,6 +199,17 @@ function toast(msg) {
 
 function pauseGame() {
   if (G.attract || (G.state !== 'playing' && G.state !== 'countdown')) return;
+  if (G.net) {
+    // online matches keep running while the menu is open
+    if (screen === 'pause') return;
+    Input.lmb = Input.rmb = false; Input.keys = {};
+    document.body.classList.remove('playing');
+    unlockPointer();
+    $('btn-quit').textContent = 'LEAVE MATCH';
+    show('pause');
+    return;
+  }
+  $('btn-quit').textContent = 'ABANDON MATCH';
   G.prevState = G.state; G.state = 'paused';
   Input.lmb = Input.rmb = false; Input.keys = {};
   Sound.chargeStop();
@@ -191,6 +218,7 @@ function pauseGame() {
   show('pause');
 }
 function resumeGame() {
+  if (G.net && screen === 'pause') { show(null); document.body.classList.add('playing'); lockPointer(); return; }
   if (G.state !== 'paused') return;
   G.state = G.prevState || 'playing';
   show(null);
@@ -198,24 +226,239 @@ function resumeGame() {
   document.body.classList.add('playing');
   lockPointer();
 }
-function toMenu() {
+function leaveGameView() {
   Sound.chargeStop();
   unlockPointer();
   document.body.classList.remove('playing');
   $('hud').classList.add('hidden');
   $('scoreboard').classList.add('hidden');
   $('countdown').classList.add('hidden');
-  show('menu');
-  refreshCareer();
-  $('menu-tip').innerHTML = `<b>TIP</b>${pick(TIPS)}`;
-  Sound.playMusic('menu');
-  restartAttract();
+}
+// back to the dashboard (leaves any online lobby)
+function toMenu() {
+  leaveGameView();
+  if (Net.role) Net.leave();
+  goDashboard();
 }
 
 $('btn-resume').addEventListener('click', resumeGame);
 $('btn-quit').addEventListener('click', toMenu);
-$('btn-menu').addEventListener('click', toMenu);
-$('btn-rematch').addEventListener('click', deploy);
+$('btn-menu').addEventListener('click', () => {
+  if (Net.role && Net.lobby) { leaveGameView(); Net.leave(); }
+  toMenu();
+});
+$('btn-rematch').addEventListener('click', () => {
+  if (Net.role && Net.lobby) { leaveGameView(); Net.backToLobby(); openLobby(); return; }
+  deploy();
+});
+
+/* ---------------------------- login ---------------------------- */
+function showLogin() {
+  leaveGameView();
+  show('login');
+  $('guest-name').value = setup.callsign && setup.callsign !== 'OPERATOR' ? setup.callsign : '';
+  const errEl = $('gsi-error');
+  errEl.classList.add('hidden');
+  GoogleAuth.render($('gsi-btn'), payload => {
+    Profile.fromGoogle(payload);
+    afterLogin(true);
+  }, msg => { errEl.textContent = msg; errEl.classList.remove('hidden'); }).then(rendered => {
+    $('gsi-missing').classList.toggle('hidden', rendered);
+    $('gsi-btn').classList.toggle('hidden', !rendered);
+  });
+  Sound.playMusic('menu');
+  restartAttract();
+}
+$('guest-go').addEventListener('click', () => {
+  Sound.init(); Sound.sfx.uiSelect();
+  Profile.guest($('guest-name').value || 'OPERATOR');
+  afterLogin(true);
+});
+$('guest-name').addEventListener('keydown', e => { if (e.code === 'Enter') { e.stopPropagation(); $('guest-go').click(); } });
+function afterLogin(fresh) {
+  loadCareer();
+  refreshCareer();
+  setup.callsign = Profile.current.name; saveSetup();
+  $('callsign').value = setup.callsign;
+  if (fresh) toast(`SIGNED IN · YOUR ID IS ${Profile.current.id}`);
+  goDashboard();
+}
+
+/* ---------------------------- dashboard ---------------------------- */
+let dashTab = 'play';
+function goDashboard(tab) {
+  if (!Profile.current) { showLogin(); return; }
+  if (tab) dashTab = tab;
+  show('dash');
+  renderDashboard();
+  Sound.playMusic('menu');
+  restartAttract();
+}
+function rankOf(tags) {
+  let idx = 0;
+  RANKS.forEach((r, i) => { if (tags >= r[0]) idx = i; });
+  const next = RANKS[idx + 1];
+  return { name: RANKS[idx][1], next, frac: next ? (tags - RANKS[idx][0]) / (next[0] - RANKS[idx][0]) : 1 };
+}
+function renderDashboard() {
+  const prof = Profile.current;
+  document.querySelectorAll('#dash-nav button').forEach(b => b.classList.toggle('active', b.dataset.tab === dashTab));
+  $('tab-play').classList.toggle('hidden', dashTab !== 'play');
+  $('tab-stats').classList.toggle('hidden', dashTab !== 'stats');
+  $('pf-avatar').innerHTML = avatarHtml(prof);
+  $('pf-name').textContent = prof.name;
+  $('pf-id').textContent = prof.id;
+  $('online-id').textContent = prof.id;
+  if (dashTab === 'stats') { StatsView.render($('tab-stats')); return; }
+  refreshCareer();
+  const hist = History.all();
+  const S = summarize(hist);
+  const rk = rankOf(career.tags);
+  $('hero-name').textContent = prof.name;
+  $('hero-rank').textContent = rk.name;
+  $('hero-xp').style.width = (rk.frac * 100) + '%';
+  $('hero-xp-label').textContent = rk.next ? `${career.tags} / ${rk.next[0]} TAGS TO ${rk.next[1]}` : 'MAX RANK';
+  const pct = v => v == null ? '—' : Math.round(v * 100) + '%';
+  $('hero-kpis').innerHTML = [
+    ['MATCHES', S.matches], ['WIN RATE', pct(S.winRate)], ['TAGS', S.tags], ['ACCURACY', pct(S.acc)],
+  ].map(([k, v]) => `<div class="kpi"><span>${k}</span><b>${esc(v)}</b></div>`).join('');
+  $('mt-best-1').textContent = S.bestArenaTags ? `BEST: ${S.bestArenaTags} TAGS IN A MATCH` : 'NOT PLAYED YET';
+  $('mt-best-2').textContent = S.bestWave ? `BEST: WAVE ${S.bestWave}` : 'NOT PLAYED YET';
+  $('mt-best-3').textContent = S.bestRush ? `BEST: ${S.bestRush} TAGS` : 'NOT PLAYED YET';
+  const recent = hist.slice(-6).reverse();
+  $('recent').innerHTML = recent.length
+    ? recent.map(r => `<div class="recent-row">
+        <span class="rr-mode">${r.online ? '<span class="badge" style="border-color:var(--lime);color:var(--lime);margin:0 6px 0 0">ONLINE</span>' : ''}${esc(MODE_LABEL[r.mode] || r.mode)}</span>
+        <span class="rr-map">${esc((r.map || '').toUpperCase())}</span>
+        ${resultBadge(r)}
+        <span class="rr-stat"><b>${r.tags || 0}</b> TAGS</span>
+        <span class="rr-stat"><b>${r.shots ? Math.round(r.hits / r.shots * 100) : 0}%</b> ACC</span>
+        <span class="rr-time">${esc(new Date(r.ts).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }))}</span>
+      </div>`).join('')
+    : '<div class="recent-empty">No matches yet. Pick a mode above to play your first one.</div>';
+}
+document.querySelectorAll('#dash-nav button').forEach(b => b.addEventListener('click', () => { Sound.sfx.uiSelect(); dashTab = b.dataset.tab; renderDashboard(); }));
+$('open-stats').addEventListener('click', () => { Sound.sfx.uiSelect(); dashTab = 'stats'; renderDashboard(); });
+document.querySelectorAll('.mode-tile[data-play]').forEach(b => b.addEventListener('click', () => {
+  Sound.init(); Sound.sfx.uiSelect();
+  setup.version = +b.dataset.play; saveSetup();
+  openSetup();
+}));
+function openSetup() {
+  show('menu');
+  refreshMenu(); refreshCareer();
+  $('callsign').value = setup.callsign;
+  $('menu-tip').innerHTML = `<b>TIP</b>${pick(TIPS)}`;
+  restartAttract();
+}
+function copyText(text) {
+  const done = () => toast('COPIED ' + text);
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, () => toast(text));
+  else toast(text);
+}
+$('pf-copy').addEventListener('click', () => copyText(Profile.current.id));
+$('pf-signout').addEventListener('click', () => {
+  if (Net.role) Net.leave();
+  GoogleAuth.signOut();
+  Profile.signOut();
+  toast('SIGNED OUT');
+  showLogin();
+});
+
+/* ---------------------------- online lobby ---------------------------- */
+function setOnlineStatus(msg, kind) {
+  const el = $('online-status');
+  el.textContent = msg || '';
+  el.className = 'online-status ' + (kind || '');
+}
+$('host-btn').addEventListener('click', async () => {
+  Sound.init(); Sound.sfx.uiSelect();
+  setOnlineStatus('Opening a lobby…');
+  try { await Net.host(Profile.current); setOnlineStatus(''); openLobby(); }
+  catch (e) { setOnlineStatus(e.message, 'error'); }
+});
+async function joinFromInput() {
+  Sound.init(); Sound.sfx.uiSelect();
+  const code = $('join-code').value;
+  setOnlineStatus('Connecting to ' + (Net.normalizeCode(code) || code) + '…');
+  try { await Net.join(code, Profile.current); setOnlineStatus(''); openLobby(); }
+  catch (e) { setOnlineStatus(e.message, 'error'); }
+}
+$('join-btn').addEventListener('click', joinFromInput);
+$('join-code').addEventListener('keydown', e => { if (e.code === 'Enter') { e.stopPropagation(); joinFromInput(); } });
+
+function openLobby() {
+  if (!Net.lobby) { goDashboard(); return; }
+  show('lobby');
+  renderLobby();
+  restartAttract();
+}
+function renderLobby() {
+  const L = Net.lobby;
+  if (!L) return;
+  const host = Net.role === 'host';
+  const st = L.settings;
+  $('lb-code').textContent = L.hostId;
+  $('lb-help').innerHTML = host
+    ? 'Friends join from their dashboard: <b>ONLINE → JOIN</b>, then they type this ID.'
+    : 'You are in <b>' + esc(L.players.find(p => p.host) ? L.players.find(p => p.host).name : 'the host') + '</b>\'s lobby. The host picks the settings and starts the match.';
+  $('lb-count').textContent = `${L.players.length} / 12`;
+  $('lb-status').textContent = Net.status === 'online' ? 'CONNECTED' : Net.status.toUpperCase();
+  const teams = st.mode !== 'ffa';
+  const row = p => `<div class="lb-player ${p.pid === Net.myPid ? 'me' : ''}" style="--c:${teams ? TEAM_COLORS[p.team] : 'var(--cyan)'}">
+      <div class="avatar">${p.avatar ? `<img src="${esc(p.avatar)}" alt="" referrerpolicy="no-referrer">` : esc(p.name.slice(0, 2))}</div>
+      <div class="lbp-text"><b>${esc(p.name)}</b><small>${esc(p.gid || '')}</small></div>
+      ${p.host ? '<span class="badge">HOST</span>' : ''}${p.pid === Net.myPid ? '<span class="badge" style="border-color:#fff;color:#fff">YOU</span>' : ''}
+      ${host && teams ? `<button class="lbp-swap" data-pid="${esc(p.pid)}" title="Move to the other team">⇄</button>` : ''}
+    </div>`;
+  const bots = st.bots ? `<div class="lb-bots">+ ${st.bots} BOT${st.bots === 1 ? '' : 'S'} (${st.diff.toUpperCase()})</div>` : '';
+  $('lb-players').innerHTML = teams
+    ? [0, 1].map(t => `<div class="lb-team" style="--c:${TEAM_COLORS[t]}"><div class="lb-team-name">${TEAM_NAMES[t]} TEAM</div>${L.players.filter(p => p.team === t).map(row).join('') || '<div class="lb-emptyslot">No players yet</div>'}</div>`).join('') + bots
+    : L.players.map(row).join('') + bots;
+  $('lb-players').querySelectorAll('.lbp-swap').forEach(b => b.addEventListener('click', () => Net.swapTeam(b.dataset.pid)));
+  const segSet = (id, v) => document.querySelectorAll(`#${id} button`).forEach(b => { b.classList.toggle('active', b.dataset.v === String(v)); b.disabled = !host && id !== 'lb-view'; });
+  segSet('lb-mode', st.mode); segSet('lb-map', st.map); segSet('lb-time', st.minutes); segSet('lb-diff', st.diff);
+  segSet('lb-view', setup.view);
+  $('lb-bots').value = st.bots; $('lb-bots').disabled = !host; $('lb-bots-val').textContent = st.bots;
+  $('lb-start').classList.toggle('hidden', !host);
+  $('lb-wait').classList.toggle('hidden', host);
+}
+[['lb-mode', 'mode', v => v], ['lb-map', 'map', v => v], ['lb-time', 'minutes', v => +v], ['lb-diff', 'diff', v => v]].forEach(([id, key, conv]) => {
+  document.querySelectorAll(`#${id} button`).forEach(b => b.addEventListener('click', () => {
+    if (Net.role !== 'host') return;
+    Sound.sfx.uiSelect(); Net.setSettings({ [key]: conv(b.dataset.v) });
+  }));
+});
+document.querySelectorAll('#lb-view button').forEach(b => b.addEventListener('click', () => {
+  Sound.sfx.uiSelect(); setup.view = b.dataset.v; saveSetup(); renderLobby();
+}));
+$('lb-bots').addEventListener('input', () => { $('lb-bots-val').textContent = $('lb-bots').value; Net.setSettings({ bots: +$('lb-bots').value }); });
+$('lb-start').addEventListener('click', () => { Sound.init(); Net.startMatch(); });
+$('lb-leave').addEventListener('click', () => { Sound.sfx.uiSelect(); Net.leave(); goDashboard(); });
+$('lb-copy').addEventListener('click', () => copyText(Net.lobby ? Net.lobby.hostId : ''));
+
+Net.onLobby = () => { if (screen === 'lobby') renderLobby(); };
+Net.onStatus = () => { if (screen === 'lobby') renderLobby(); };
+Net.onError = msg => toast(msg.toUpperCase());
+Net.onClosed = msg => {
+  leaveGameView();
+  goDashboard();
+  setOnlineStatus(msg, 'error');
+  toast(msg.toUpperCase());
+};
+Net.onStart = (cfg, roster, me) => {
+  Sound.init();
+  if (document.activeElement) document.activeElement.blur();
+  show(null);
+  document.querySelectorAll('.modal').forEach(m => m.classList.add('hidden'));
+  $('hud').classList.remove('hidden');
+  document.body.classList.add('playing');
+  G.view = setup.view === 'fps' && FPS.ready ? 'fps' : 'top';
+  lockPointer();
+  G.startMatch(Object.assign({}, cfg, { players: roster.length, callsign: Profile.current.name, net: { role: Net.role, roster, me } }), false);
+  Sound.playMusic('battle');
+  hudInit();
+};
 
 /* ---------------------------- modals & settings ---------------------------- */
 document.addEventListener('click', e => {
@@ -258,12 +501,15 @@ window.addEventListener('keydown', e => {
   if (e.code === 'Escape') {
     const openModal = [...document.querySelectorAll('.modal')].find(m => !m.classList.contains('hidden'));
     if (openModal) { openModal.classList.add('hidden'); return; }
-    if (G.state === 'paused') resumeGame(); else pauseGame();
+    if (screen === 'lobby' || screen === 'dash' || screen === 'menu' || screen === 'login') return;
+    if (G.state === 'paused' || (G.net && screen === 'pause')) resumeGame(); else pauseGame();
     return;
   }
   if (e.code === 'Tab') { e.preventDefault(); if (!G.attract && G.human) { renderScoreboard(); $('scoreboard').classList.remove('hidden'); } return; }
   if (e.code === 'Enter' && screen === 'menu') { deploy(); return; }
-  if (e.code === 'Space' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') { if (!e.repeat) Input.dash = true; e.preventDefault(); }
+  if (inMenus() || screen === 'results') return;
+  if (e.code === 'Space') { if (!e.repeat) Input.jump = true; e.preventDefault(); }
+  if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyQ') { if (!e.repeat) Input.dash = true; e.preventDefault(); }
   if (e.code === 'KeyE') Input.rmb = true;
   if (e.code === 'KeyR' && !e.repeat) Input.reload = true;
   if (e.code === 'KeyV' && !e.repeat && !G.attract && G.human && G.state !== 'over') setView(G.view === 'fps' ? 'top' : 'fps');
@@ -312,8 +558,9 @@ function hudInit() {
   $('death-screen').classList.add('hidden');
   $('announcer').classList.remove('show');
   const m = G.cfg.mode;
-  const surv = m === 'survival';
-  $('mode-label').textContent = surv ? 'LONE WOLF · SURVIVE' : `${MODES[m].name} · ${m === 'zone' ? G.limit + ' PTS' : 'FIRST TO ' + G.limit}`;
+  const rush = m === 'rush';
+  const surv = m === 'survival' || rush;
+  $('mode-label').textContent = rush ? 'BOT RUSH · 30 SECONDS' : surv ? 'LONE WOLF · SURVIVE' : `${G.net ? 'ONLINE · ' : ''}${MODES[m].name} · ${m === 'zone' ? G.limit + ' PTS' : 'FIRST TO ' + G.limit}`;
   $('heat-label').textContent = surv ? 'MAGAZINE' : 'LASER TEMP';
   $('st-deaths-label').textContent = surv ? 'HEADSHOTS' : 'DEATHS';
   $('ab-charge-icon').innerHTML = surv ? '&#8635;' : '&#9889;';
@@ -324,7 +571,7 @@ function hudInit() {
   $('v-name').textContent = G.human.name;
   $('v-name').style.color = G.human.color;
   $('countdown').classList.remove('hidden');
-  $('cd-num').textContent = '3'; $('cd-sub').textContent = surv ? `${G.map.name} · ONE LIFE · AIMBOTS NEVER MISS` : `${G.map.name} · ${MODES[m].name}`;
+  $('cd-num').textContent = '3'; $('cd-sub').textContent = rush ? `${G.map.name} · TAG AS MANY AS YOU CAN` : surv ? `${G.map.name} · ONE LIFE · AIMBOTS NEVER MISS` : `${G.map.name} · ${MODES[m].name}`;
   popCount();
   Sound.sfx.beep(false);
 }
@@ -337,9 +584,17 @@ function updateHud() {
   const h = G.human;
   if (!h || G.attract) return;
   const m = G.cfg.mode;
-  const surv = m === 'survival';
+  const rush = m === 'rush';
+  const surv = m === 'survival' || rush;
   // top bar
-  if (surv) {
+  if (rush) {
+    setText('ts-left-label', 'TAGS');
+    setText('ts-left', h.tags);
+    setStyle('ts-left-bar', 'width', Math.min(100, h.tags / Math.max(1, career.bestRush || 10) * 100) + '%');
+    setText('ts-right-label', 'PERSONAL BEST');
+    setText('ts-right', career.bestRush || 0);
+    setStyle('ts-right-bar', 'width', '100%');
+  } else if (surv) {
     setText('ts-left-label', 'WAVE');
     setText('ts-left', G.wave || 0);
     setStyle('ts-left-bar', 'width', Math.min(100, (G.wave || 0) / SURV.MAX_BOTS * 100) + '%');
@@ -366,9 +621,13 @@ function updateHud() {
     setStyle('ts-left-bar', 'width', Math.min(100, G.teamScore[0] / G.limit * 100) + '%');
     setStyle('ts-right-bar', 'width', Math.min(100, G.teamScore[1] / G.limit * 100) + '%');
   }
-  setText('clock', fmtTime(surv ? G.matchTime : G.timeLeft));
-  $('clock').classList.toggle('warn', !surv && G.timeLeft < 30 && G.state === 'playing');
-  if (surv) {
+  setText('clock', fmtTime(surv && !rush ? G.matchTime : G.timeLeft));
+  $('clock').classList.toggle('warn', (rush ? G.timeLeft < 10 : !surv && G.timeLeft < 30) && G.state === 'playing');
+  if (rush) {
+    const beat = career.bestRush && h.tags > career.bestRush;
+    setText('zone-status', beat ? 'NEW PERSONAL BEST!' : `${G.botsLeft || 0} AIMBOTS IN THE ARENA`);
+    setStyle('zone-status', 'color', beat ? '#b6ff3b' : '#ffb627');
+  } else if (surv) {
     const brk = G.waveBreak > 0 && G.state === 'playing';
     setText('zone-status', brk ? `NEXT WAVE IN ${Math.ceil(G.waveBreak)}` : `${G.botsLeft} AIMBOT${G.botsLeft === 1 ? '' : 'S'} ACTIVE`);
     setStyle('zone-status', 'color', brk ? '#b6ff3b' : '#ff2d6f');
@@ -395,6 +654,8 @@ function updateHud() {
   if (surv) updateAmmoHud(h); else updateHeatHud(h);
   setStyle('ab-dash', '--p', (1 - h.dashCd / (CFG.DASH_CD * (h.power.haste > 0 ? 0.55 : 1))).toFixed(3));
   $('ab-dash').classList.toggle('ready', h.dashCd <= 0);
+  setStyle('ab-jump', '--p', h.z > 0 ? (1 - Math.min(1, h.z / 105)).toFixed(3) : '1');
+  $('ab-jump').classList.toggle('ready', h.z <= 0);
   updatePowerChips(h);
   updateDeathScreen(h);
   if (settings.fps) setText('fps', G.fps() + ' FPS');
@@ -451,7 +712,7 @@ function updateDeathScreen(h) {
     setText('ds-killer', k ? k.name : 'THE ARENA');
     setStyle('ds-killer', 'color', k ? k.color : '#fff');
     setText('ds-time', Math.max(0, h.respawnT).toFixed(1));
-    setStyle('ds-bar', 'width', ((1 - h.respawnT / CFG.RESPAWN) * 100) + '%');
+    setStyle('ds-bar', 'width', ((1 - h.respawnT / (isRush() ? RUSH.PLAYER_RESPAWN : CFG.RESPAWN)) * 100) + '%');
   } else ds.classList.add('hidden');
 }
 
@@ -575,9 +836,23 @@ function renderScoreboard() {
 }
 
 /* ---------------------------- results ---------------------------- */
+function recordMatch(result) {
+  const h = G.human;
+  const me = G.standings().find(e => e.p === h);
+  History.add({
+    ts: Date.now(), mode: G.cfg.mode, online: !!G.net, map: G.cfg.map, view: G.view, result,
+    tags: h.tags, deaths: h.deaths, assists: h.assists, shots: h.shots, hits: h.hitsLanded, headshots: h.headshots,
+    streak: h.bestStreak, wave: G.wave || 0, score: me ? me.score : 0, secs: Math.round(G.matchTime),
+  });
+}
 G.on('over', result => {
   if (G.attract) return;
   unlockPointer();
+  recordMatch(result);
+  if (Net.role) Net.endMatch();
+  const online = !!(Net.role && Net.lobby);
+  $('btn-rematch').textContent = online ? 'BACK TO LOBBY' : 'PLAY AGAIN';
+  $('btn-menu').textContent = online ? 'LEAVE LOBBY' : 'DASHBOARD';
   const h = G.human;
   document.body.classList.remove('playing');
   $('hud').classList.add('hidden');
@@ -585,10 +860,11 @@ G.on('over', result => {
   const banner = $('res-banner');
   const ffa = G.cfg.mode === 'ffa';
   if (result === 'survival') { survivalResults(h); return; }
+  if (result === 'rush') { rushResults(h); return; }
   $('res-table').classList.remove('hidden');
   banner.textContent = result === 'win' ? (ffa ? '1ST PLACE' : 'VICTORY') : result === 'lose' ? (ffa ? `${ordinal(G.placement)} PLACE` : 'DEFEAT') : 'DRAW';
   banner.className = 'res-banner ' + result;
-  $('res-sub').textContent = `${MODES[G.cfg.mode].name} · ${G.map.name} · ${G.cfg.diff.toUpperCase()} BOTS · ${fmtTime(G.matchTime)}`;
+  $('res-sub').textContent = `${G.net ? 'ONLINE · ' : ''}${MODES[G.cfg.mode].name} · ${G.map.name} · ${G.cfg.diff.toUpperCase()} BOTS · ${fmtTime(G.matchTime)}`;
   $('res-score').innerHTML = ffa
     ? `<span class="b">${h.tags}</span><span class="dash">TAGS</span>`
     : `<span class="b">${Math.floor(G.teamScore[0])}</span><span class="dash">—</span><span class="r">${Math.floor(G.teamScore[1])}</span>`;
@@ -615,7 +891,7 @@ G.on('over', result => {
   if (result === 'win') career.wins++;
   career.tags += h.tags;
   career.streak = Math.max(career.streak, h.bestStreak);
-  store.set('career', career);
+  saveCareer();
   Sound.playMusic('menu');
 });
 function survivalResults(h) {
@@ -642,7 +918,33 @@ function survivalResults(h) {
   career.tags += h.tags;
   career.streak = Math.max(career.streak, h.bestStreak);
   if (newBest) { career.bestWave = wave; career.bestScore = score; }
-  store.set('career', career);
+  saveCareer();
+  Sound.playMusic('menu');
+}
+function rushResults(h) {
+  const tags = h.tags;
+  const newBest = tags > (career.bestRush || 0);
+  const banner = $('res-banner');
+  banner.textContent = "TIME'S UP";
+  banner.className = 'res-banner ' + (newBest ? 'win' : 'draw');
+  $('res-sub').textContent = `BOT RUSH · ${G.map.name} · 30 SECONDS${newBest ? ' · NEW PERSONAL BEST' : ''}`;
+  $('res-score').innerHTML = `<span class="b">${tags}</span><span class="dash">TAGS</span>`;
+  const acc = h.shots ? Math.round(h.hitsLanded / h.shots * 100) : 0;
+  const hsRate = h.hitsLanded ? Math.round(h.headshots / h.hitsLanded * 100) : 0;
+  const cards = [
+    ['TAGS', tags, newBest], ['PERSONAL BEST', Math.max(tags, career.bestRush || 0), newBest], ['HEADSHOTS', h.headshots, false],
+    ['HEADSHOT %', hsRate + '%', false], ['ACCURACY', acc + '%', false], ['TIMES TAGGED', h.deaths, false],
+  ];
+  $('res-cards').innerHTML = cards.map(([k, v, hi], i) => `<div class="res-card ${hi ? 'hi' : ''}" style="animation-delay:${0.3 + i * 0.07}s"><span>${k}</span><b>${v}</b></div>`).join('');
+  $('res-table').classList.add('hidden');
+  show('results');
+  newBest ? Sound.sfx.win() : Sound.sfx.lose();
+  Sound.speak(newBest ? 'new personal best' : 'time');
+  career.matches++;
+  career.tags += tags;
+  career.streak = Math.max(career.streak, h.bestStreak);
+  if (newBest) career.bestRush = tags;
+  saveCareer();
   Sound.playMusic('menu');
 }
 function ordinal(n) { const s = ['TH', 'ST', 'ND', 'RD'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); }
@@ -650,5 +952,4 @@ function ordinal(n) { const s = ['TH', 'ST', 'ND', 'RD'], v = n % 100; return n 
 /* ---------------------------- boot ---------------------------- */
 initMenu();
 applySettings();
-show('menu');
-restartAttract();
+if (Profile.current) afterLogin(false); else showLogin();

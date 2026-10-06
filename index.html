@@ -8,6 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2304050b'/%3E%3Ccircle cx='16' cy='16' r='9' fill='none' stroke='%2327e8ff' stroke-width='3'/%3E%3Cpath d='M2 16h28' stroke='%23ff2d6f' stroke-width='2'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -68,7 +69,8 @@
         <div class="heat-bar"><div id="heat-fill"></div></div>
       </div>
       <div class="abilities">
-        <div class="ab" id="ab-dash"><div class="ab-ring"></div><div class="ab-icon">&#10148;</div><div class="ab-key">SPACE</div><div class="ab-name">DASH</div></div>
+        <div class="ab" id="ab-jump"><div class="ab-ring"></div><div class="ab-icon">&#9650;</div><div class="ab-key">SPACE</div><div class="ab-name">JUMP</div></div>
+        <div class="ab" id="ab-dash"><div class="ab-ring"></div><div class="ab-icon">&#10148;</div><div class="ab-key">SHIFT</div><div class="ab-name">DASH</div></div>
         <div class="ab" id="ab-charge"><div class="ab-ring"></div><div class="ab-icon" id="ab-charge-icon">&#9889;</div><div class="ab-key" id="ab-charge-key">RMB</div><div class="ab-name" id="ab-charge-name">OVERCHARGE</div></div>
       </div>
     </div>
@@ -87,16 +89,164 @@
   <div id="scoreboard" class="hidden"></div>
   <div id="countdown" class="hidden"><div id="cd-num">3</div><div id="cd-sub">GET READY</div></div>
 
-  <!-- ================= MAIN MENU ================= -->
-  <div id="menu" class="screen">
+  <!-- ================= LOGIN ================= -->
+  <div id="login" class="screen hidden">
+    <div class="login-wrap">
+      <section class="login-pitch">
+        <div class="logo">
+          <div class="logo-word" data-text="LASERZ">LASERZ</div>
+          <div class="logo-sub">NEON&nbsp;ARENA&nbsp;TAG&nbsp;&nbsp;//&nbsp;&nbsp;SEASON&nbsp;01</div>
+        </div>
+        <ul class="pitch-list">
+          <li><i>&#9673;</i><div><b>ONE PLAYER ID</b>Sign in once and you get a permanent ID like <code>LZ-7K3F-Q92D</code>.</div></li>
+          <li><i>&#8644;</i><div><b>PLAY WITH FRIENDS</b>Host a lobby and share your ID. Friends type it in to join you.</div></li>
+          <li><i>&#9636;</i><div><b>YOUR STATS, TRACKED</b>Every match goes into your stats dashboard.</div></li>
+        </ul>
+      </section>
+      <section class="login-card">
+        <div class="panel-title"><span>SIGN IN</span><i></i></div>
+        <p class="login-lead">Sign in to get your player ID.</p>
+        <div id="gsi-btn" class="gsi-slot"></div>
+        <div id="gsi-missing" class="login-note hidden">
+          <b>Google sign-in is not set up yet.</b> To turn it on, add a Google OAuth Client ID to <code>js/config.js</code>. The README explains how. Until then you can play as a guest.
+        </div>
+        <div id="gsi-error" class="login-note error hidden"></div>
+        <div class="login-or"><span>OR</span></div>
+        <label class="field">
+          <span>GUEST CALLSIGN</span>
+          <input id="guest-name" maxlength="12" spellcheck="false" autocomplete="off" placeholder="OPERATOR">
+        </label>
+        <button class="btn wide" id="guest-go">CONTINUE AS GUEST</button>
+        <p class="login-fine">Guest IDs and stats are saved in this browser only.</p>
+      </section>
+    </div>
+  </div>
+
+  <!-- ================= DASHBOARD ================= -->
+  <div id="dash" class="screen hidden">
+    <header class="dash-top">
+      <div class="logo-mini">LASERZ</div>
+      <nav class="dash-nav" id="dash-nav">
+        <button data-tab="play" class="active">PLAY</button>
+        <button data-tab="stats">STATS</button>
+      </nav>
+      <div class="dash-actions">
+        <button class="icon-btn" data-open="how" title="How to play">?</button>
+        <button class="icon-btn" data-open="settings" title="Settings">&#9881;</button>
+        <div class="profile-chip">
+          <div class="avatar" id="pf-avatar"></div>
+          <div class="pf-text"><b id="pf-name">OPERATOR</b><small><span id="pf-id">LZ-0000-0000</span><button id="pf-copy" title="Copy your player ID">COPY</button></small></div>
+          <button class="pf-out" id="pf-signout" title="Sign out">&#9211;</button>
+        </div>
+      </div>
+    </header>
+
+    <section class="dash-tab" id="tab-play">
+      <div class="hero">
+        <div class="hero-id">
+          <small>WELCOME BACK</small>
+          <h1 id="hero-name">OPERATOR</h1>
+          <div class="hero-rank"><b id="hero-rank">RECRUIT</b><span id="hero-xp-label"></span></div>
+          <div class="hero-xp"><i id="hero-xp"></i></div>
+        </div>
+        <div class="hero-kpis" id="hero-kpis"></div>
+        <button class="btn primary" id="open-stats">STATS &#8594;</button>
+      </div>
+
+      <div class="section-title"><span>CHOOSE A GAME MODE</span><i></i></div>
+      <div class="mode-grid">
+        <button class="mode-tile" data-play="1" style="--c:var(--cyan)">
+          <div class="mt-icon"><svg viewBox="0 0 40 40"><circle cx="13" cy="20" r="7"/><circle cx="27" cy="20" r="7"/><path d="M4 34h32"/></svg></div>
+          <small>VERSION 1</small><b>ARENA TAG</b>
+          <span>Team Tag, Free-for-All or Zone Control against bots.</span>
+          <em id="mt-best-1">—</em>
+        </button>
+        <button class="mode-tile" data-play="2" style="--c:var(--pink)">
+          <div class="mt-icon"><svg viewBox="0 0 40 40"><circle cx="20" cy="14" r="6"/><path d="M8 36c2-9 22-9 24 0M3 6l6 6M37 6l-6 6"/></svg></div>
+          <small>VERSION 2</small><b>LONE WOLF</b>
+          <span>Survive waves of aimbots. Headshots do double damage.</span>
+          <em id="mt-best-2">—</em>
+        </button>
+        <button class="mode-tile" data-play="3" style="--c:var(--amber)">
+          <div class="mt-icon"><svg viewBox="0 0 40 40"><circle cx="20" cy="22" r="14"/><path d="M20 22V13M16 4h8M20 4v4"/></svg></div>
+          <small>30 SECONDS</small><b>BOT RUSH</b>
+          <span>Tag as many aimbots as you can before the clock runs out.</span>
+          <em id="mt-best-3">—</em>
+        </button>
+        <div class="mode-tile online" style="--c:var(--lime)">
+          <div class="mt-icon"><svg viewBox="0 0 40 40"><circle cx="11" cy="20" r="6"/><circle cx="29" cy="20" r="6"/><path d="M17 20h6"/></svg></div>
+          <small>ONLINE</small><b>PLAY WITH FRIENDS</b>
+          <span>Your ID: <code id="online-id">LZ-0000-0000</code></span>
+          <button class="btn primary" id="host-btn">HOST A LOBBY</button>
+          <div class="join-row">
+            <input id="join-code" maxlength="14" placeholder="FRIEND'S ID" spellcheck="false" autocomplete="off">
+            <button class="btn" id="join-btn">JOIN</button>
+          </div>
+          <div class="online-status" id="online-status"></div>
+        </div>
+      </div>
+
+      <div class="section-title"><span>RECENT MATCHES</span><i></i></div>
+      <div class="recent" id="recent"></div>
+    </section>
+
+    <section class="dash-tab hidden" id="tab-stats"></section>
+  </div>
+
+  <!-- ================= ONLINE LOBBY ================= -->
+  <div id="lobby" class="screen hidden">
+    <header class="dash-top">
+      <button class="btn" id="lb-leave">&#8592; LEAVE</button>
+      <div class="lobby-title">ONLINE LOBBY <span class="net-pill" id="lb-status">ONLINE</span></div>
+      <div></div>
+    </header>
+    <main class="lobby-grid">
+      <section class="panel">
+        <div class="panel-title"><span>LOBBY ID</span><i></i></div>
+        <div class="code-card">
+          <div class="code-big" id="lb-code">LZ-0000-0000</div>
+          <button class="btn" id="lb-copy">COPY</button>
+        </div>
+        <p class="lb-help" id="lb-help">Friends join from their dashboard: <b>ONLINE → JOIN</b>, then they type this ID.</p>
+        <div class="panel-title"><span>OPERATORS</span><b id="lb-count">1 / 12</b><i></i></div>
+        <div id="lb-players" class="lb-players"></div>
+      </section>
+      <section class="panel">
+        <div class="panel-title"><span>MATCH SETTINGS</span><i></i></div>
+        <div class="group-label">GAME MODE</div>
+        <div class="seg" id="lb-mode"><button data-v="tdm">TEAM TAG</button><button data-v="ffa">FREE-FOR-ALL</button><button data-v="zone">ZONE CONTROL</button></div>
+        <div class="group-label">ARENA</div>
+        <div class="seg" id="lb-map"><button data-v="foundry">FOUNDRY</button><button data-v="prism">PRISM</button><button data-v="void">VOID</button></div>
+        <div class="row2">
+          <div>
+            <div class="group-label">MATCH LENGTH</div>
+            <div class="seg" id="lb-time"><button data-v="3">3 MIN</button><button data-v="5">5 MIN</button><button data-v="8">8 MIN</button></div>
+          </div>
+          <div>
+            <div class="group-label">BOT SKILL</div>
+            <div class="seg" id="lb-diff"><button data-v="rookie">ROOKIE</button><button data-v="veteran">VET</button><button data-v="elite">ELITE</button></div>
+          </div>
+        </div>
+        <div class="group-label">BOTS TO FILL <b id="lb-bots-val">4</b></div>
+        <input type="range" id="lb-bots" min="0" max="10" step="1" value="4" class="slider">
+        <div class="group-label">YOUR CAMERA</div>
+        <div class="seg" id="lb-view"><button data-v="top">&#9635; TOP-DOWN</button><button data-v="fps">&#9673; FIRST PERSON</button></div>
+        <button id="lb-start" class="deploy lb-start"><span>START MATCH</span><i></i></button>
+        <div id="lb-wait" class="lb-wait hidden">WAITING FOR THE HOST TO START&hellip;</div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ================= MATCH SETUP ================= -->
+  <div id="menu" class="screen hidden">
     <header class="menu-head">
       <div class="logo">
         <div class="logo-word" data-text="LASERZ">LASERZ</div>
         <div class="logo-sub">NEON&nbsp;ARENA&nbsp;TAG&nbsp;&nbsp;//&nbsp;&nbsp;SEASON&nbsp;01</div>
       </div>
-      <div class="version-switch" id="version-switch">
-        <button data-version="1"><small>VERSION 1</small><b>ARENA TAG</b><span>Teams, bots and zones. The classic mode.</span></button>
-        <button data-version="2"><small>VERSION 2</small><b>LONE WOLF</b><span>Just you against waves of aimbots. Headshots count double.</span></button>
+      <div class="setup-nav">
+        <button class="btn" id="setup-back">&#8592; DASHBOARD</button>
+        <div class="setup-mode"><small id="setup-kicker">VERSION 1</small><b id="setup-title">ARENA TAG</b></div>
       </div>
       <div class="head-actions">
         <button class="icon-btn" data-open="how" title="How to play">?</button>
@@ -150,6 +300,17 @@
           </div>
           <p class="v2-note">Bots never miss. A <b>red sight line</b> shows a bot locking on, and it fires 0.6 s later. Get behind cover, wait for the orange <b>RELOADING</b> ring, then push. Each wave adds another bot, and you have one life.</p>
           <div class="v2-best">PERSONAL BEST <b id="v2-best">—</b></div>
+        </div>
+
+        <div class="v2-brief rush-brief" id="rush-brief">
+          <div class="group-label">BOT RUSH · 30 SECONDS</div>
+          <div class="rush-hero"><b>30</b><span>SECONDS ON THE CLOCK.<br>TAG AS MANY AIMBOTS AS YOU CAN.</span></div>
+          <div class="v2-dmg">
+            <div><i class="core"></i><b>HEADSHOT · 50</b><span>Aimbots have 150 HP</span></div>
+            <div><i class="ring"></i><b>BODY · 25</b><span>3 aimbots in the arena at once</span></div>
+          </div>
+          <p class="v2-note">Aimbots never miss, but they <b>lock on for 0.6 s</b> before firing and take <b>4 s</b> to reload. If you're tagged you're back in 1.2 s, but the clock keeps running.</p>
+          <div class="v2-best">PERSONAL BEST <b id="rush-best">—</b></div>
         </div>
 
         <div class="v1-only group-label">GAME MODE</div>
@@ -214,7 +375,8 @@
         <span><kbd>LMB</kbd> FIRE</span>
         <span class="v1-only"><kbd>RMB</kbd> OVERCHARGE</span>
         <span class="v2-only"><kbd>R</kbd> RELOAD</span>
-        <span><kbd>SPACE</kbd> DASH</span>
+        <span><kbd>SPACE</kbd> JUMP</span>
+        <span><kbd>SHIFT</kbd> DASH</span>
         <span><kbd>TAB</kbd> SCORES</span>
         <span><kbd>V</kbd> SWITCH VIEW</span>
       </div>
@@ -276,7 +438,8 @@
             <li><span><kbd>V</kbd></span>Switch between top-down and first-person view</li>
             <li><span><kbd>LMB</kbd></span>Fire laser (hold for auto)</li>
             <li><span><kbd>RMB</kbd></span>Hold to overcharge, release to fire a piercing beam</li>
-            <li><span><kbd>SPACE</kbd>/<kbd>SHIFT</kbd></span>Dash</li>
+            <li><span><kbd>SPACE</kbd></span>Big jump (in first person it lifts you over low shots)</li>
+            <li><span><kbd>SHIFT</kbd>/<kbd>Q</kbd></span>Dash</li>
             <li><span><kbd>R</kbd></span>Reload (Lone Wolf)</li>
             <li><span><kbd>TAB</kbd></span>Scoreboard</li>
             <li><span><kbd>ESC</kbd></span>Pause</li>
@@ -307,12 +470,16 @@
 
   <div id="toast"></div>
 
+  <script src="js/config.js"></script>
   <script src="js/audio.js"></script>
   <script src="js/maps.js"></script>
   <script src="js/game.js"></script>
   <script src="vendor/three/three.min.js"></script>
   <script src="vendor/three/postprocessing.js"></script>
   <script src="js/fps.js"></script>
+  <script src="vendor/peerjs/peerjs.min.js"></script>
+  <script src="js/net.js"></script>
+  <script src="js/stats.js"></script>
   <script src="js/ui.js"></script>
 </body>
 </html>
