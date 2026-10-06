@@ -674,3 +674,16 @@ table.hist td, table.hist th { white-space: nowrap; }
   .bar-row { grid-template-columns: 110px 1fr 34px; }
   .bests { grid-template-columns: 1fr; }
 }
+
+/* weapons + more arenas */
+.gl-note { margin-left: 8px; font-size: 10px; letter-spacing: 1.5px; color: var(--muted); opacity: .8; }
+.cards.weapons { grid-template-columns: repeat(2, 1fr); }
+.cards.weapons .card { flex-direction: row; align-items: center; gap: 12px; flex-wrap: wrap; }
+.cards.weapons canvas { width: 130px; height: 56px; flex: none; }
+.cards.weapons b { width: calc(100% - 150px); }
+.cards.weapons small { width: 100%; }
+.seg.seg-grid { display: grid; grid-template-columns: repeat(4, 1fr); }
+.seg.seg-grid button { border-bottom: 1px solid var(--line); }
+.lbp-gun { font-family: var(--display); font-size: 9.5px; letter-spacing: 1.5px; color: var(--muted); border: 1px solid var(--line); padding: 2px 5px; }
+.cards.maps { grid-template-columns: repeat(4, 1fr); }
+@media (max-width: 640px) { .cards.maps { grid-template-columns: repeat(2, 1fr); } }

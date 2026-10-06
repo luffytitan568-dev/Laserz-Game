@@ -216,7 +216,7 @@
         <div class="group-label">GAME MODE</div>
         <div class="seg" id="lb-mode"><button data-v="tdm">TEAM TAG</button><button data-v="ffa">FREE-FOR-ALL</button><button data-v="zone">ZONE CONTROL</button></div>
         <div class="group-label">ARENA</div>
-        <div class="seg" id="lb-map"><button data-v="foundry">FOUNDRY</button><button data-v="prism">PRISM</button><button data-v="void">VOID</button></div>
+        <div class="seg seg-grid" id="lb-map"></div>
         <div class="row2">
           <div>
             <div class="group-label">MATCH LENGTH</div>
@@ -229,6 +229,8 @@
         </div>
         <div class="group-label">BOTS TO FILL <b id="lb-bots-val">4</b></div>
         <input type="range" id="lb-bots" min="0" max="10" step="1" value="4" class="slider">
+        <div class="group-label">YOUR WEAPON</div>
+        <div class="seg" id="lb-weapon"><button data-v="rifle">VK-47 RIFLE</button><button data-v="pistol">P9 PISTOL</button></div>
         <div class="group-label">YOUR CAMERA</div>
         <div class="seg" id="lb-view"><button data-v="top">&#9635; TOP-DOWN</button><button data-v="fps">&#9673; FIRST PERSON</button></div>
         <button id="lb-start" class="deploy lb-start"><span>START MATCH</span><i></i></button>
@@ -331,6 +333,12 @@
 
         <div class="group-label">ARENA</div>
         <div class="cards maps" id="map-cards"></div>
+
+        <div class="group-label">WEAPON <span class="gl-note">looks only · same damage</span></div>
+        <div class="cards weapons" id="weapon-cards">
+          <button class="card" data-weapon="rifle"><canvas></canvas><b>VK-47 RIFLE</b><small>Wooden stock, banana mag. A classic.</small></button>
+          <button class="card" data-weapon="pistol"><canvas></canvas><b>P9 PISTOL</b><small>Compact sidearm. Quick in the hand.</small></button>
+        </div>
 
         <div class="row2 v1-only">
           <div>

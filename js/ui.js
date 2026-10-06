@@ -8,7 +8,7 @@ const store = {
   set(k, v) { try { localStorage.setItem('laserz.' + k, JSON.stringify(v)); } catch (e) { /* storage unavailable */ } },
 };
 
-const setup = Object.assign({ version: 1, view: 'top', callsign: 'OPERATOR', mode: 'tdm', map: 'foundry', diff: 'veteran', players: 8, minutes: 5 }, store.get('setup', {}));
+const setup = Object.assign({ version: 1, view: 'top', weapon: 'rifle', callsign: 'OPERATOR', mode: 'tdm', map: 'foundry', diff: 'veteran', players: 8, minutes: 5 }, store.get('setup', {}));
 const settings = Object.assign({ master: 80, sfx: 80, music: 45, sens: 40, shake: true, voice: true, bloom: true, fps: false }, store.get('settings', {}));
 // career totals are kept per player ID
 const CAREER0 = { matches: 0, wins: 0, tags: 0, streak: 0, bestWave: 0, bestScore: 0, bestRush: 0 };
@@ -56,6 +56,10 @@ function initMenu() {
   }
   requestAnimationFrame(() => mapCards.querySelectorAll('.card').forEach(c => drawMapPreview(c.querySelector('canvas'), c.dataset.map)));
 
+  document.querySelectorAll('#weapon-cards .card').forEach(c => c.addEventListener('click', () => {
+    setup.weapon = c.dataset.weapon; saveSetup(); refreshMenu(); Sound.sfx.uiSelect();
+  }));
+  requestAnimationFrame(() => document.querySelectorAll('#weapon-cards .card').forEach(c => drawGunPreview(c.querySelector('canvas'), c.dataset.weapon)));
   segment('diff-seg', 'diff', v => v);
   segment('view-seg', 'view', v => v);
   segment('time-seg', 'minutes', v => +v);
@@ -71,6 +75,16 @@ function initMenu() {
   $('menu-tip').innerHTML = `<b>TIP</b>${pick(TIPS)}`;
 }
 
+function drawGunPreview(canvas, weapon) {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const w = canvas.clientWidth || 130, h = canvas.clientHeight || 56;
+  canvas.width = w * dpr; canvas.height = h * dpr;
+  const c = canvas.getContext('2d');
+  const scale = (weapon === 'pistol' ? 4.2 : 2.6) * dpr;
+  c.setTransform(scale, 0, 0, scale, (weapon === 'pistol' ? 22 : 8) * dpr, h * dpr * 0.36);
+  drawGun2D({ weapon, color: '#27e8ff', charging: false }, 0, c);
+}
+
 function segment(id, key, conv) {
   document.querySelectorAll(`#${id} button`).forEach(b => b.addEventListener('click', () => {
     setup[key] = conv(b.dataset.v); saveSetup(); refreshMenu(); Sound.sfx.uiSelect();
@@ -84,6 +98,7 @@ function refreshMenu() {
   document.querySelectorAll('#diff-seg button').forEach(b => b.classList.toggle('active', b.dataset.v === setup.diff));
   document.querySelectorAll('#time-seg button').forEach(b => b.classList.toggle('active', +b.dataset.v === setup.minutes));
   document.querySelectorAll('#view-seg button').forEach(b => b.classList.toggle('active', b.dataset.v === setup.view));
+  document.querySelectorAll('#weapon-cards .card').forEach(c => c.classList.toggle('active', c.dataset.weapon === setup.weapon));
   $('bots-val').textContent = setup.players;
   // version 1 = Arena Tag, 2 = Lone Wolf, 3 = Bot Rush
   document.body.classList.toggle('v2', setup.version === 2 || setup.version === 3);
@@ -161,7 +176,7 @@ function deploy() {
   G.view = setup.view === 'fps' && FPS.ready ? 'fps' : 'top';
   if (setup.view === 'fps' && !FPS.ready) toast('FIRST PERSON NEEDS WEBGL · USING TOP-DOWN');
   lockPointer();
-  G.startMatch({ mode, map: setup.map, diff: setup.diff, players: setup.players, minutes: setup.minutes, callsign: setup.callsign }, false);
+  G.startMatch({ mode, map: setup.map, diff: setup.diff, players: setup.players, minutes: setup.minutes, callsign: setup.callsign, weapon: setup.weapon }, false);
   Sound.playMusic('battle');
   hudInit();
 }
@@ -374,14 +389,14 @@ function setOnlineStatus(msg, kind) {
 $('host-btn').addEventListener('click', async () => {
   Sound.init(); Sound.sfx.uiSelect();
   setOnlineStatus('Opening a lobby…');
-  try { await Net.host(Profile.current); setOnlineStatus(''); openLobby(); }
+  try { await Net.host(Object.assign({}, Profile.current, { weapon: setup.weapon })); setOnlineStatus(''); openLobby(); }
   catch (e) { setOnlineStatus(e.message, 'error'); }
 });
 async function joinFromInput() {
   Sound.init(); Sound.sfx.uiSelect();
   const code = $('join-code').value;
   setOnlineStatus('Connecting to ' + (Net.normalizeCode(code) || code) + '…');
-  try { await Net.join(code, Profile.current); setOnlineStatus(''); openLobby(); }
+  try { await Net.join(code, Object.assign({}, Profile.current, { weapon: setup.weapon })); setOnlineStatus(''); openLobby(); }
   catch (e) { setOnlineStatus(e.message, 'error'); }
 }
 $('join-btn').addEventListener('click', joinFromInput);
@@ -408,6 +423,7 @@ function renderLobby() {
   const row = p => `<div class="lb-player ${p.pid === Net.myPid ? 'me' : ''}" style="--c:${teams ? TEAM_COLORS[p.team] : 'var(--cyan)'}">
       <div class="avatar">${p.avatar ? `<img src="${esc(p.avatar)}" alt="" referrerpolicy="no-referrer">` : esc(p.name.slice(0, 2))}</div>
       <div class="lbp-text"><b>${esc(p.name)}</b><small>${esc(p.gid || '')}</small></div>
+      <span class="lbp-gun">${p.weapon === 'pistol' ? 'P9' : 'VK-47'}</span>
       ${p.host ? '<span class="badge">HOST</span>' : ''}${p.pid === Net.myPid ? '<span class="badge" style="border-color:#fff;color:#fff">YOU</span>' : ''}
       ${host && teams ? `<button class="lbp-swap" data-pid="${esc(p.pid)}" title="Move to the other team">⇄</button>` : ''}
     </div>`;
@@ -416,19 +432,26 @@ function renderLobby() {
     ? [0, 1].map(t => `<div class="lb-team" style="--c:${TEAM_COLORS[t]}"><div class="lb-team-name">${TEAM_NAMES[t]} TEAM</div>${L.players.filter(p => p.team === t).map(row).join('') || '<div class="lb-emptyslot">No players yet</div>'}</div>`).join('') + bots
     : L.players.map(row).join('') + bots;
   $('lb-players').querySelectorAll('.lbp-swap').forEach(b => b.addEventListener('click', () => Net.swapTeam(b.dataset.pid)));
-  const segSet = (id, v) => document.querySelectorAll(`#${id} button`).forEach(b => { b.classList.toggle('active', b.dataset.v === String(v)); b.disabled = !host && id !== 'lb-view'; });
+  const segSet = (id, v) => document.querySelectorAll(`#${id} button`).forEach(b => { b.classList.toggle('active', b.dataset.v === String(v)); b.disabled = !host && id !== 'lb-view' && id !== 'lb-weapon'; });
   segSet('lb-mode', st.mode); segSet('lb-map', st.map); segSet('lb-time', st.minutes); segSet('lb-diff', st.diff);
   segSet('lb-view', setup.view);
+  const meL = L.players.find(p => p.pid === Net.myPid);
+  segSet('lb-weapon', meL && meL.weapon ? meL.weapon : setup.weapon);
   $('lb-bots').value = st.bots; $('lb-bots').disabled = !host; $('lb-bots-val').textContent = st.bots;
   $('lb-start').classList.toggle('hidden', !host);
   $('lb-wait').classList.toggle('hidden', host);
 }
+// lobby arena buttons come from the map list
+$('lb-map').innerHTML = Object.keys(MAP_DEFS).map(k => `<button data-v="${k}">${esc(MAP_DEFS[k].name)}</button>`).join('');
 [['lb-mode', 'mode', v => v], ['lb-map', 'map', v => v], ['lb-time', 'minutes', v => +v], ['lb-diff', 'diff', v => v]].forEach(([id, key, conv]) => {
   document.querySelectorAll(`#${id} button`).forEach(b => b.addEventListener('click', () => {
     if (Net.role !== 'host') return;
     Sound.sfx.uiSelect(); Net.setSettings({ [key]: conv(b.dataset.v) });
   }));
 });
+document.querySelectorAll('#lb-weapon button').forEach(b => b.addEventListener('click', () => {
+  Sound.sfx.uiSelect(); setup.weapon = b.dataset.v; saveSetup(); Net.setWeapon(setup.weapon); renderLobby();
+}));
 document.querySelectorAll('#lb-view button').forEach(b => b.addEventListener('click', () => {
   Sound.sfx.uiSelect(); setup.view = b.dataset.v; saveSetup(); renderLobby();
 }));
@@ -736,10 +759,10 @@ function killfeed(ev) {
   const { victim, by, info, tags } = ev;
   const el = document.createElement('div');
   el.className = 'kf' + (victim === G.human || by === G.human ? ' me' : '');
-  const icon = info.charged ? '⚡' : info.bounces ? '↯' : '▸';
+  const icon = info.fell ? '⤓' : info.charged ? '⚡' : info.bounces ? '↯' : '▸';
   el.innerHTML = by
     ? `<b style="color:${by.color}">${esc(by.name)}</b><span class="ic">${icon}</span><b style="color:${victim.color}">${esc(victim.name)}</b>${tags.length ? `<span class="tagline">${tags.join(' · ')}</span>` : ''}`
-    : `<b style="color:${victim.color}">${esc(victim.name)}</b><span class="ic">✕</span>`;
+    : `<b style="color:${victim.color}">${esc(victim.name)}</b><span class="ic">✕</span>${tags.length ? `<span class="tagline">${tags.join(' · ')}</span>` : ''}`;
   const kf = $('killfeed');
   kf.prepend(el);
   while (kf.children.length > 6) kf.lastChild.remove();
@@ -761,6 +784,7 @@ G.on('tag', ev => {
     else announce('TAGGED', ev.victim.name, ev.victim.color, 1);
   } else if (ev.victim === h) {
     Sound.chargeStop();
+    if (ev.info && ev.info.fell) announce('YOU FELL', ev.by ? `${ev.by.name} PUSHED YOU IN` : 'WATCH THE CRATERS', '#ff2d6f', 2);
   } else if (ev.tags.includes('FIRST TAG')) {
     announce('FIRST TAG', `${ev.by ? ev.by.name : ''} DRAWS FIRST BLOOD`, ev.by ? ev.by.color : '#fff', 1);
   }

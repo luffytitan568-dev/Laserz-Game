@@ -62,6 +62,27 @@ These numbers live in `SURV` and `RUSH` at the top of `js/game.js`.
 | `Tab` | Scoreboard |
 | `Esc` | Pause (in first person it also releases the mouse) |
 
+## Arenas
+
+| Arena | Style | Twist |
+| --- | --- | --- |
+| **Foundry**, **Prism**, **Void** | neon | mirror walls for bank shots |
+| **8-BIT** | retro pixel bricks on a checkerboard | Bomberman-style grid of blocks, a few glass blocks that reflect |
+| **Warzone** | crates, sandbags, concrete, sheet metal | **5 craters**: fall in and you're out. Jump or dash across, or go around. If someone shot you in the last 4 s before you fell, they get the tag (**PIT PUSH**) |
+| **Frostbite** | snow and ice | the floor is **slippery** and ice walls reflect lasers |
+| **Orbital** | space station under a starfield | **low gravity**: floaty jumps, about 1.1 s in the air |
+
+Bots path around craters and won't dash into them, but they can still get knocked in. Arena layouts, themes and physics live in `js/maps.js`.
+
+## Weapons
+
+Pick a gun on the setup screen or in the online lobby. It only changes the look and sound; damage is the same.
+
+- **VK-47 rifle:** cartoon AK-47 style, with a wooden stock and handguard and a curved banana magazine.
+- **P9 pistol:** a compact sidearm with slide and grip.
+
+Both are drawn cel-shaded with black outlines and a neon strip in your team colour, in first person, on other players and in the top-down view. Bots carry a mix of both.
+
 ## First person
 
 Pick **CAMERA → FIRST PERSON** on the setup screen or in the lobby, or press `V` in a match.
@@ -119,9 +140,9 @@ index.html         login, dashboard, lobby, setup, HUD and results markup
 css/style.css      UI styling
 js/config.js       Google Client ID and PeerJS server settings
 js/audio.js        synthesized sound effects and music
-js/maps.js         arena layouts and map previews
+js/maps.js         arena layouts, themes, pits, per-arena physics and map previews
 js/game.js         simulation, AI, lasers, modes and top-down rendering
-js/fps.js          first-person 3D renderer (Three.js)
+js/fps.js          first-person 3D renderer (Three.js), themed arenas and cartoon gun models
 js/net.js          online lobby and match sync (PeerJS)
 js/stats.js        profile and player ID, Google sign-in, match history, stats charts
 js/ui.js           screens, HUD, announcer, scoreboard, results and settings

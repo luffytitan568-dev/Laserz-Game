@@ -71,7 +71,7 @@ const Net = (() => {
       api.myPid = id;
       api.lobby = {
         hostId: profile.id,
-        players: [{ pid: id, name: profile.name, gid: profile.id, team: 0, host: true, avatar: profile.picture || '' }],
+        players: [{ pid: id, name: profile.name, gid: profile.id, team: 0, host: true, avatar: profile.picture || '', weapon: profile.weapon || 'rifle' }],
         settings: { mode: 'tdm', map: 'foundry', minutes: 5, bots: 4, diff: 'veteran' },
       };
       setStatus('online');
@@ -108,8 +108,12 @@ const Net = (() => {
         pid: conn.peer, name: String(msg.name || 'GUEST').slice(0, 12).toUpperCase(),
         gid: normalizeCode(msg.gid) || '', team: teams[0] <= teams[1] ? 0 : 1, host: false,
         avatar: typeof msg.avatar === 'string' && msg.avatar.startsWith('https://') ? msg.avatar : '',
+        weapon: msg.weapon === 'pistol' ? 'pistol' : 'rifle',
       });
       pushLobby();
+    } else if (msg.t === 'weapon') {
+      const p = api.lobby.players.find(q => q.pid === conn.peer);
+      if (p) { p.weapon = msg.weapon === 'pistol' ? 'pistol' : 'rifle'; pushLobby(); }
     } else if (msg.t === 'in' && api.inMatch) {
       applyGuestInput(conn.peer, msg);
     } else if (msg.t === 'bye') {
@@ -141,6 +145,11 @@ const Net = (() => {
     Object.assign(api.lobby.settings, patch);
     pushLobby();
   };
+  // change your gun in the lobby (host updates directly, guests ask the host)
+  api.setWeapon = (weapon) => {
+    if (api.role === 'host') { const me = api.lobby.players.find(p => p.host); if (me) { me.weapon = weapon; pushLobby(); } }
+    else if (api.role === 'guest') send(hostConn, { t: 'weapon', weapon });
+  };
   api.swapTeam = (pid) => {
     if (api.role !== 'host') return;
     const p = api.lobby.players.find(q => q.pid === pid);
@@ -154,13 +163,13 @@ const Net = (() => {
     const teams = st.mode !== 'ffa';
     const roster = [];
     const humans = api.lobby.players.slice();
-    humans.forEach((h, i) => roster.push({ name: h.name, gid: h.gid, pid: h.pid, kind: h.host ? 'host' : 'remote', team: teams ? h.team : i }));
+    humans.forEach((h, i) => roster.push({ name: h.name, gid: h.gid, pid: h.pid, kind: h.host ? 'host' : 'remote', team: teams ? h.team : i, weapon: h.weapon || 'rifle' }));
     const names = BOT_NAMES.slice().sort(() => Math.random() - 0.5);
     const counts = [0, 1].map(t => roster.filter(r => r.team === t).length);
     for (let i = 0; i < Math.min(st.bots, MAX_PLAYERS - humans.length); i++) {
       let team;
       if (teams) { team = counts[0] <= counts[1] ? 0 : 1; counts[team]++; } else team = roster.length;
-      roster.push({ name: names[i % names.length], gid: '', pid: '', kind: 'bot', team });
+      roster.push({ name: names[i % names.length], gid: '', pid: '', kind: 'bot', team, weapon: i % 3 === 0 ? 'pistol' : 'rifle' });
     }
     roster.forEach((r, i) => { r.color = teams ? TEAM_COLORS[r.team] : FFA_COLORS[i % FFA_COLORS.length]; });
     const cfg = { mode: st.mode, map: st.map, minutes: st.minutes, diff: st.diff };
@@ -194,7 +203,7 @@ const Net = (() => {
       const d = Math.hypot(nx - p.x, ny - p.y), max = CFG.DASH_SPEED * dt * 1.5 + 40;
       if (d > max) { nx = p.x + (nx - p.x) / d * max; ny = p.y + (ny - p.y) / d * max; }
       p.vx = (nx - p.x) / dt; p.vy = (ny - p.y) / dt;
-      p.x = nx; p.y = ny; p.z = clamp(+m.z || 0, 0, 200);
+      p.x = nx; p.y = ny; p.z = clamp(+m.z || 0, -400, 300);
       collideWalls(p);
     }
   }
@@ -243,7 +252,7 @@ const Net = (() => {
       api.myPid = id;
       const conn = peer.connect(peerIdFor(norm), { serialization: 'json', reliable: true });
       hostConn = conn;
-      conn.on('open', () => send(conn, { t: 'hello', name: profile.name, gid: profile.id, avatar: profile.picture || '' }));
+      conn.on('open', () => send(conn, { t: 'hello', name: profile.name, gid: profile.id, avatar: profile.picture || '', weapon: profile.weapon || 'rifle' }));
       conn.on('data', msg => {
         if (msg && msg.t === 'deny') { clearTimeout(timer); fail(msg.reason || 'The host refused the connection.'); return; }
         if (msg && msg.t === 'lobby' && !settled) { settled = true; clearTimeout(timer); setStatus('online'); resolve(msg.lobby); }
@@ -284,7 +293,7 @@ const Net = (() => {
       const respawned = a[25] !== p.spawnCount;
       if (me) {
         if (respawned || (a[8] && !p.alive)) {
-          p.x = a[1]; p.y = a[2]; p.z = a[3]; p.vx = p.vy = p.vz = 0; p.angle = a[4]; p.pitch = 0;
+          p.x = a[1]; p.y = a[2]; p.z = a[3]; p.vx = p.vy = p.vz = 0; p.angle = a[4]; p.pitch = 0; p.falling = false;
           p.spawnCount = a[25];
         } else if (Math.hypot(a[1] - p.x, a[2] - p.y) > 260 && p.alive) { p.x = a[1]; p.y = a[2]; } // badly out of sync: trust the host
       } else {

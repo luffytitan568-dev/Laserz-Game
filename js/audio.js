@@ -181,6 +181,10 @@ const Sound = (() => {
       tone({ type: 'sine', f0: 220, f1: 660, dur: 0.18, vol: 0.12 * v, pan });
       noise({ ftype: 'highpass', f0: 1500, f1: 5000, dur: 0.15, vol: 0.06 * v, pan });
     },
+    fall() {
+      tone({ type: 'sawtooth', f0: 700, f1: 60, dur: 0.8, vol: 0.12, lp: 1800 });
+      noise({ ftype: 'lowpass', f0: 2000, f1: 200, dur: 0.8, vol: 0.12 });
+    },
     land() {
       tone({ type: 'sine', f0: 140, f1: 50, dur: 0.12, vol: 0.18 });
       noise({ f0: 600, dur: 0.06, vol: 0.08, q: 0.8 });
