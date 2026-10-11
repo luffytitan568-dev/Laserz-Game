@@ -17,7 +17,7 @@ const CFG = {
   JUMP_V: 560, GRAVITY: 1500, AIR_CONTROL: 0.3,     // big jump: ~105 px (2.6 m) high, ~0.75 s in the air
   FIRE_INT: 0.17, RAPID_INT: 0.085, DMG: 25,
   HEAT_SHOT: 13, HEAT_COOL: 50, OVERHEAT_COOL: 62, HEAT_DELAY: 0.28,
-  CHARGE_TIME: 0.85, CHARGE_HEAT: 32,
+  CHARGE_TIME: 0.85, CHARGE_HEAT: 32, SUPER_CD: 4,   // super charge: hold to charge, 4 s cooldown after firing
   RESPAWN: 3, SPAWN_PROT: 1.6, REGEN_DELAY: 3.5, REGEN_RATE: 32,
   BEAM_LEN: 1700, PAD_RESPAWN: 14, OVERSHIELD: 50,
   POWER_DUR: { rapid: 8, rico: 10, haste: 8 },
@@ -45,6 +45,13 @@ const MODES = {
   zone: { name: 'ZONE CONTROL', limit: 120, teams: true },
 };
 
+/* Weapons. Guns have magazines; the knife never runs out but swings once every 0.5 s. */
+const WEAPONS = {
+  rifle:  { name: 'VK-47 RIFLE', short: 'VK-47', mag: 24, reload: 2.0, interval: 0.15 },
+  pistol: { name: 'P9 PISTOL',   short: 'P9',    mag: 15, reload: 1.2, interval: 0.18 },
+};
+const KNIFE = { name: 'KNIFE', dmg: 50, interval: 0.5, reach: 30, arc: 0.8, speed: 1.15 };
+
 /* Version 2 — LONE WOLF: one player against waves of aimbot bots. */
 MODES.survival = { name: 'LONE WOLF', limit: 0, teams: true, solo: true };
 MODES.rush = { name: 'BOT RUSH', limit: 0, teams: true, solo: true };
@@ -70,7 +77,7 @@ const V3 = {
 };
 
 /* ---------------------------- input ---------------------------- */
-const Input = { keys: {}, mx: innerWidth / 2, my: innerHeight / 2, lmb: false, rmb: false, dash: false, jump: false, reload: false, lookX: 0, lookY: 0, sens: 0.0025 };
+const Input = { keys: {}, mx: innerWidth / 2, my: innerHeight / 2, lmb: false, rmb: false, charge: false, dash: false, jump: false, reload: false, slot: null, lookX: 0, lookY: 0, sens: 0.0025 };
 
 /* ---------------------------- geometry ---------------------------- */
 function rayRect(ox, oy, dx, dy, r) {
@@ -219,7 +226,7 @@ function makePlayer(name, team, color, isBot, diff) {
     id: G.players.length, name, team, color, isBot, diff: DIFF[diff] || DIFF.veteran,
     x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, r: CFG.PR, angle: 0,
     hp: 100, maxHp: 100, overshield: 0, alive: false, respawnT: 0, spawnProt: 0,
-    ammo: 0, mag: 0, reloadT: 0, headshots: 0, weapon: 'rifle',
+    ammo: 0, mag: 0, reloadT: 0, headshots: 0, weapon: 'rifle', slot: 'gun', wantSlot: null, superCd: 0, swingT: 0,
     heat: 0, overheated: false, fireCd: 0, charge: 0, charging: false, dashCd: 0, dashT: 0,
     power: { rapid: 0, rico: 0, haste: 0 }, lastHurt: -99, lastFired: -99, recoil: 0, hurtFlash: 0,
     input: { x: 0, y: 0 }, pitch: 0, wantFire: false, wantJump: false, wantCharge: false, wantDash: false,
@@ -389,6 +396,7 @@ function spawnPlayer(p, initial) {
   });
   p.x = best.x + rand(-6, 6); p.y = best.y + rand(-6, 6);
   p.spawnCount = (p.spawnCount || 0) + 1;
+  p.mag = gunStats(p).mag; p.slot = 'gun'; p.superCd = 0; p.swingT = 0;
   p.vx = p.vy = 0; p.z = p.vz = 0; p.falling = false; p.hp = p.maxHp; p.ammo = p.mag; p.reloadT = 0; p.overshield = 0; p.alive = true; p.spawnProt = initial ? 0 : CFG.SPAWN_PROT;
   p.heat = 0; p.overheated = false; p.charge = 0; p.charging = false; p.dashCd = 0; p.dashT = 0;
   p.power = { rapid: 0, rico: 0, haste: 0 }; p.damagers.clear(); p.streak = 0;
@@ -552,7 +560,9 @@ function fireBeam(p, charged, chargeAmt, angOverride) {
   const surv = isSurvival();
   for (const h of res.hits) {
     const head = surv && h.head;
-    const dmg = surv ? (head ? SURV.HEAD_DMG : SURV.BODY_DMG) : charged ? 35 + 65 * chargeAmt : CFG.DMG;
+    // super charge: up to 100 in Arena Tag; in Lone Wolf / Bot Rush 25-75 to the body, double on the head
+    const base = surv ? (charged ? 25 + 50 * chargeAmt : SURV.BODY_DMG) : charged ? 35 + 65 * chargeAmt : CFG.DMG;
+    const dmg = head ? base * 2 : base;
     damage(h.p, dmg, p, { charged, bounces: h.bounces, fromX: p.x, fromY: p.y, head });
   }
 }
@@ -639,6 +649,7 @@ function tagOut(v, by, info) {
     if (G.cfg.mode === 'tdm') G.teamScore[by.team]++;
     for (const [p, t] of v.damagers) if (p !== by && G.time - t < 5 && isEnemy(p, v)) p.assists++;
     if (info.fell) tags.push('PIT PUSH');
+    if (info.knife) tags.push('KNIFED');
     if (info.bounces > 0) tags.push('BANK SHOT');
     if (Math.hypot(v.x - by.x, v.y - by.y) > 850) tags.push('LONG SHOT');
     if (by.lastKiller === v) { tags.push('REVENGE'); by.lastKiller = null; }
@@ -651,7 +662,7 @@ function tagOut(v, by, info) {
     if (info.head) tags.unshift('HEADSHOT');
   }
   if (info.fell && !by) tags.push('FELL');
-  netEvent({ k: 'tag', v: v.id, by: by ? by.id : -1, info: { charged: !!info.charged, bounces: info.bounces || 0, head: !!info.head, fell: !!info.fell }, tags, bs: by ? by.streak : 0, bm: by ? by.multiCount : 0, rt: v.respawnT });
+  netEvent({ k: 'tag', v: v.id, by: by ? by.id : -1, info: { charged: !!info.charged, bounces: info.bounces || 0, head: !!info.head, fell: !!info.fell, knife: !!info.knife }, tags, bs: by ? by.streak : 0, bm: by ? by.multiCount : 0, rt: v.respawnT });
   G.emit('tag', { victim: v, by, info, tags });
   if (isWaves() && v === G.human) endMatch();
   checkWin();
@@ -694,37 +705,13 @@ function updatePlayer(p, dt) {
   }
 
   if (!canAct) { p.charging = false; p.charge = 0; return; }
-  if (surv) { updateGun(p, dt); return; }
-
-  // weapons
-  const rapid = p.power.rapid > 0;
-  if (p.wantCharge && !p.overheated) {
-    if (!p.charging) { p.charging = true; p.charge = 0; if (p === G.human) Sound.chargeStart(); }
-    p.charge = Math.min(1, p.charge + dt / CFG.CHARGE_TIME);
-    if (p === G.human) Sound.chargeUpdate(p.charge);
-  } else if (p.charging) {
-    p.charging = false;
-    if (p === G.human) Sound.chargeStop();
-    if (p.charge >= 0.25 && !p.overheated) {
-      const c = p.charge;
-      fireBeam(p, true, c);
-      p.vx -= Math.cos(p.angle) * 260 * c; p.vy -= Math.sin(p.angle) * 260 * c;
-      if (!rapid) addHeat(p, CFG.CHARGE_HEAT * (0.5 + c * 0.5));
-      p.fireCd = 0.3;
-    }
-    p.charge = 0;
-  }
-  if (p.wantFire && !p.charging && !p.overheated && p.fireCd <= 0) {
-    p.fireCd = rapid ? CFG.RAPID_INT : CFG.FIRE_INT;
-    fireBeam(p, false, 0);
-    if (!rapid) addHeat(p, CFG.HEAT_SHOT);
-  }
+  updateWeapons(p, dt);
 }
 /* Movement: walking, dash and jump. Also runs on its own for your player when you are an online guest. */
 function movePlayer(p, dt, canAct) {
   p.dashCd = Math.max(0, p.dashCd - dt);
   const haste = p.power.haste > 0;
-  const speed = CFG.SPEED * (haste ? 1.4 : 1) * (p.charging ? 0.55 : 1);
+  const speed = CFG.SPEED * (haste ? 1.4 : 1) * (p.charging ? 0.55 : 1) * (p.slot === 'knife' ? KNIFE.speed : 1);
   const airborne = p.z > 0;
   const phys = G.map.phys;
   if (p.falling) {
@@ -802,26 +789,106 @@ function updatePit(p, dt) {
 }
 
 /* Version 2 guns: magazine + reload instead of heat/overcharge. */
+// magazine size, reload time and fire interval for a player's gun
+function gunStats(p) {
+  if (isSurvival()) {
+    // Lone Wolf / Bot Rush: you reload in 2 s, aimbots in 4 s
+    return p.isBot ? { mag: SURV.BOT_MAG, reload: SURV.BOT_RELOAD, interval: SURV.BOT_FIRE_INT }
+      : { mag: SURV.PLAYER_MAG, reload: SURV.PLAYER_RELOAD, interval: SURV.PLAYER_FIRE_INT };
+  }
+  return WEAPONS[p.weapon] || WEAPONS.rifle;
+}
 function startReload(p) {
   if (p.reloadT > 0 || p.ammo >= p.mag) return;
-  p.reloadT = p.isBot ? SURV.BOT_RELOAD : SURV.PLAYER_RELOAD;
+  p.reloadT = gunStats(p).reload;
   if (p === G.human) Sound.sfx.reload();
 }
-function updateGun(p, dt) {
+
+function updateWeapons(p, dt) {
+  p.superCd = Math.max(0, p.superCd - dt);
+  p.swingT = Math.max(0, p.swingT - dt);
+  // switch between gun (1) and knife (2)
+  if (p.wantSlot && p.wantSlot !== p.slot && !p.charging) {
+    p.slot = p.wantSlot; p.fireCd = Math.max(p.fireCd, 0.12);
+    if (p === G.human) Sound.sfx.swap();
+  }
+  p.wantSlot = null;
+  // the gun keeps reloading even while you hold the knife
   if (p.reloadT > 0) {
     p.reloadT -= dt;
     if (p.reloadT <= 0) { p.reloadT = 0; p.ammo = p.mag; if (p === G.human) Sound.sfx.cooled(); }
+  }
+  // SUPER CHARGE: hold to charge, release to fire a piercing beam (no ammo, 4 s cooldown)
+  if (p.wantCharge && p.superCd <= 0) {
+    if (p.slot === 'knife') p.slot = 'gun';
+    if (!p.charging) { p.charging = true; p.charge = 0; if (p === G.human) Sound.chargeStart(); }
+    p.charge = Math.min(1, p.charge + dt / CFG.CHARGE_TIME);
+    if (p === G.human) Sound.chargeUpdate(p.charge);
+  } else if (p.charging) {
+    p.charging = false;
+    if (p === G.human) Sound.chargeStop();
+    if (p.charge >= 0.25) {
+      const c = p.charge;
+      fireBeam(p, true, c);
+      p.vx -= Math.cos(p.angle) * 260 * c; p.vy -= Math.sin(p.angle) * 260 * c;
+      p.superCd = CFG.SUPER_CD;
+      p.fireCd = 0.3;
+    }
+    p.charge = 0;
+  }
+  if (p.charging) return;
+  if (p.slot === 'knife') {
+    if (p.wantFire && p.fireCd <= 0) knifeSwing(p);
+    p.wantReload = false;
     return;
   }
+  if (p.reloadT > 0) { p.wantReload = false; return; }
   if (p.wantReload) { p.wantReload = false; startReload(p); return; }
   const rapid = p.power.rapid > 0;
+  const aimbot = isSurvival() && p.isBot;
   if (p.wantFire && p.fireCd <= 0 && p.ammo > 0) {
-    p.fireCd = p.isBot ? SURV.BOT_FIRE_INT : rapid ? CFG.RAPID_INT : SURV.PLAYER_FIRE_INT;
-    fireBeam(p, false, 0, p.isBot ? botAimAngle(p) : null);
-    if (!rapid || p.isBot) p.ammo--;
+    p.fireCd = rapid && !aimbot ? CFG.RAPID_INT : gunStats(p).interval;
+    fireBeam(p, false, 0, aimbot ? botAimAngle(p) : null);
+    if (!rapid || aimbot) p.ammo--;
     if (p.ammo <= 0) startReload(p);
   }
+  // bots top up between fights
+  if (p.ai && !aimbot && !p.ai.target && p.ammo < p.mag * 0.5) startReload(p);
 }
+
+/* Knife: a quick slash in front of you. Silent, so it doesn't show you on radar. */
+function knifeSwing(p) {
+  p.fireCd = KNIFE.interval;
+  p.swingT = 0.25;
+  p.shots++;
+  let best = null, bd = Infinity;
+  for (const q of G.players) {
+    if (!q.alive || !isEnemy(p, q)) continue;
+    const d = Math.hypot(q.x - p.x, q.y - p.y);
+    if (d > p.r + q.r + KNIFE.reach || Math.abs(q.z - p.z) > 70) continue;
+    if (Math.abs(angDiff(p.angle, Math.atan2(q.y - p.y, q.x - p.x))) > KNIFE.arc) continue;
+    if (segBlocked(p.x, p.y, q.x, q.y, 0)) continue;
+    if (d < bd) { bd = d; best = q; }
+  }
+  slashFx(p, !!best);
+  netEvent({ k: 'slash', p: p.id, hit: best ? 1 : 0 });
+  if (best) {
+    p.hitsLanded++;
+    damage(best, KNIFE.dmg, p, { knife: true, fromX: p.x, fromY: p.y, head: false });
+  }
+}
+function slashFx(p, hit) {
+  p.swingT = 0.25;
+  G.parts.push({ k: 'slash', x: p.x, y: p.y, angle: p.angle, color: p.color, life: 0.18, max: 0.18, z: p.z + 45 });
+  const a = audioFor(p.x, p.y);
+  Sound.sfx.slash(a.v, a.pan);
+  if (hit) {
+    const hx = p.x + Math.cos(p.angle) * (p.r + 22), hy = p.y + Math.sin(p.angle) * (p.r + 22);
+    sparks(hx, hy, '#ffffff', 10, 220, 0.3, p.z + 40);
+    Sound.sfx.stab(a.v, a.pan);
+  }
+}
+
 // Aimbot: always on target. Most shots land on the body, some go for the head.
 function botAimAngle(b) {
   const t = b.ai.target;
@@ -834,20 +901,13 @@ function botAimAngle(b) {
   return base + Math.asin(clamp(off / dist, -1, 1));
 }
 
-function addHeat(p, h) {
-  p.heat += h;
-  if (p.heat >= 100) {
-    p.heat = 100; p.overheated = true; p.charging = false; p.charge = 0;
-    if (p === G.human) { Sound.chargeStop(); Sound.sfx.overheat(); }
-    sparks(p.x, p.y, '#ffb627', 8, 120, 0.4);
-  }
-}
+
 function grabPower(p, pad) {
   pad.active = false; pad.t = CFG.PAD_RESPAWN;
   const t = pad.type;
   if (t === 'shield') p.overshield = CFG.OVERSHIELD;
   else p.power[t] = CFG.POWER_DUR[t];
-  if (t === 'rapid') { p.heat = 0; p.overheated = false; }
+  if (t === 'rapid') { p.ammo = p.mag; p.reloadT = 0; }
   powerFx(p, pad, t);
   netEvent({ k: 'power', p: p.id, t, i: G.pads.indexOf(pad) });
   pad.type = pick(Object.keys(POWERS));
@@ -959,7 +1019,7 @@ function botThink(b) {
   // aim noise
   ai.noiseTarget = rand(-1, 1) * D.aimErr;
   // charged-shot decision
-  if (best && ai.wantChargeT <= 0 && !b.overheated && Math.random() < D.charge * 0.25) {
+  if (best && ai.wantChargeT <= 0 && b.superCd <= 0 && Math.random() < D.charge * 0.25) {
     const dist = Math.sqrt(d2(b.x, b.y, best.x, best.y));
     if (dist > 450) { ai.wantChargeT = rand(0.6, 0.95); ai.chargeHold = 0; }
   }
@@ -1023,7 +1083,7 @@ function botUpdate(b, dt) {
       // keep holding until the aim is on target, then release
       if (ai.wantChargeT <= 0 && err > 0.1 && ai.chargeHold < 2) ai.wantChargeT = 0.05;
       b.wantCharge = ai.wantChargeT > 0;
-    } else if (ai.reaction <= 0 && err < 0.14 && b.heat < D.heatLimit && t.spawnProt <= 0) b.wantFire = true;
+    } else if (ai.reaction <= 0 && err < 0.14 && t.spawnProt <= 0) b.wantFire = true;
     // dodge when hurt
     if (G.time - b.lastHurt < 0.05 && Math.random() < D.dash) {
       if (Math.random() < 0.35 && b.z <= 0) b.wantJump = true;
@@ -1152,11 +1212,13 @@ function update(rdt) {
       const w = screenToWorld(Input.mx, Input.my);
       h.angle = Math.atan2(w.y - h.y, w.x - h.x);
     }
-    h.wantFire = Input.lmb; h.wantCharge = Input.rmb;
+    h.wantFire = Input.lmb; h.wantCharge = Input.rmb || Input.charge;
     if (Input.dash) h.wantDash = true;
     if (Input.jump) h.wantJump = true;
     if (Input.reload) h.wantReload = true;
+    if (Input.slot) { h.wantSlot = Input.slot; if (G.net && G.net.role === 'guest') h.slot = Input.slot; }
   }
+  Input.slot = null;
   Input.dash = false; Input.jump = false; Input.reload = false; Input.lookX = 0; Input.lookY = 0;
 
   if (guest) {
@@ -1319,6 +1381,9 @@ function render() {
     } else if (q.k === 'r') {
       ctx.globalAlpha = a; ctx.strokeStyle = q.color; ctx.lineWidth = q.width * a + 0.5;
       ctx.beginPath(); ctx.arc(q.x, q.y, q.radius * (1 - a * a * 0.8), 0, TAU); ctx.stroke();
+    } else if (q.k === 'slash') {
+      ctx.globalAlpha = a; ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(q.x, q.y, CFG.PR + 24, q.angle - 0.9 + (1 - a) * 0.4, q.angle + 0.9 * (1 - a)); ctx.stroke();
     } else if (q.k === 'g' && bloom) {
       ctx.globalAlpha = a; const s = q.size * (1.5 - a * 0.5);
       ctx.drawImage(glowSprite(q.color), q.x - s, q.y - s, s * 2, s * 2);
@@ -1629,6 +1694,17 @@ function drawGun2D(p, rec, c = ctx) {
   c.translate(4 - rec, 5);
   c.strokeStyle = '#05060a'; c.lineWidth = 1.4; c.lineJoin = 'round';
   const glow = p.charging ? '#ffffff' : p.color;
+  if (p.slot === 'knife') {
+    // swing: sweep the blade across in front
+    const sw = p.swingT > 0 ? Math.sin((1 - p.swingT / 0.25) * Math.PI) : 0;
+    c.rotate(-0.5 + sw * 1.4);
+    gunPart(c, '#1e1a17', () => { c.rect(2, -1.8, 8, 3.6); });                                                  // handle
+    gunPart(c, '#6b7280', () => { c.rect(10, -3.2, 1.8, 6.4); });                                              // guard
+    gunPart(c, '#d9dee6', () => { c.moveTo(11.8, -1.9); c.lineTo(22, -1.3); c.lineTo(26, 0.4); c.lineTo(11.8, 1.9); c.closePath(); }); // blade
+    c.fillStyle = glow; c.fillRect(3.5, -0.5, 5, 1);                                                          // neon grip line
+    c.restore();
+    return;
+  }
   if (p.weapon === 'pistol') {
     gunPart(c, '#2a2420', () => { c.moveTo(6, 0); c.lineTo(11, 0); c.lineTo(10, 8); c.lineTo(5.5, 8); c.closePath(); });   // grip
     gunPart(c, '#2b303b', () => { c.arc(11, 2, 2.6, 0, Math.PI); });                                                        // trigger guard
@@ -1769,9 +1845,9 @@ function drawScreenHud() {
   ctx.globalAlpha = 1;
   if (!h.alive || G.state === 'over') return;
   // crosshair
-  const surv = isSurvival();
-  const spread = 7 + (surv ? 0 : h.heat * 0.12) + (h.recoil * 5);
-  const col = h.overheated || (surv && h.reloadT > 0) ? '#ff2d6f' : '#ffffff';
+  const knife = h.slot === 'knife';
+  const spread = (knife ? 4 : 7) + (h.recoil * 5);
+  const col = !knife && h.reloadT > 0 ? '#ff2d6f' : '#ffffff';
   ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.lineCap = 'butt';
   ctx.shadowColor = h.color; ctx.shadowBlur = G.settings.bloom ? 6 : 0;
   ctx.beginPath();
@@ -1781,21 +1857,24 @@ function drawScreenHud() {
   ctx.moveTo(mx, my + spread); ctx.lineTo(mx, my + spread + 8);
   ctx.stroke();
   ctx.fillStyle = col; ctx.fillRect(mx - 1, my - 1, 2, 2);
-  // heat arc
-  ctx.strokeStyle = h.overheated ? '#ff2d6f' : h.heat > 70 ? '#ffb627' : 'rgba(182,255,59,0.8)';
   ctx.lineWidth = 2.5;
-  if (surv) {
-    if (h.reloadT > 0) {
-      ctx.strokeStyle = '#ffb627';
-      ctx.beginPath(); ctx.arc(mx, my, 22, -Math.PI / 2, -Math.PI / 2 + TAU * (1 - h.reloadT / SURV.PLAYER_RELOAD)); ctx.stroke();
-    } else {
-      ctx.fillStyle = h.ammo <= 2 ? '#ffb627' : 'rgba(255,255,255,0.8)';
-      for (let i = 0; i < h.mag; i++) {
-        const a = Math.PI * 0.62 + (i / (h.mag - 1)) * Math.PI * 0.76;
-        if (i < h.ammo) ctx.fillRect(mx + Math.cos(a) * 24 - 1.5, my + Math.sin(a) * 24 - 1.5, 3, 3);
-      }
+  if (knife) {
+    // knife: ring fills back up over the 0.5 s between swings
+    const f = 1 - Math.min(1, h.fireCd / KNIFE.interval);
+    ctx.strokeStyle = f >= 1 ? 'rgba(255,255,255,0.8)' : '#ffb627';
+    ctx.beginPath(); ctx.arc(mx, my, 22, -Math.PI / 2, -Math.PI / 2 + TAU * f); ctx.stroke();
+  } else if (h.reloadT > 0) {
+    ctx.strokeStyle = '#ffb627';
+    ctx.beginPath(); ctx.arc(mx, my, 22, -Math.PI / 2, -Math.PI / 2 + TAU * (1 - h.reloadT / gunStats(h).reload)); ctx.stroke();
+  } else if (h.mag > 0) {
+    // ammo pips under the crosshair
+    ctx.fillStyle = h.ammo <= Math.ceil(h.mag * 0.2) ? '#ffb627' : 'rgba(255,255,255,0.8)';
+    const n = h.mag;
+    for (let i = 0; i < n; i++) {
+      const a = Math.PI * 0.62 + (i / Math.max(1, n - 1)) * Math.PI * 0.76;
+      if (i < h.ammo) ctx.fillRect(mx + Math.cos(a) * 24 - 1.2, my + Math.sin(a) * 24 - 1.2, 2.4, 2.4);
     }
-  } else if (h.heat > 1) { ctx.beginPath(); ctx.arc(mx, my, 24, Math.PI * 0.75, Math.PI * 0.75 + (h.heat / 100) * Math.PI * 0.5); ctx.stroke(); }
+  }
   if (h.charging) {
     ctx.strokeStyle = h.charge >= 1 ? '#ffffff' : '#ffb627'; ctx.lineWidth = 3;
     ctx.beginPath(); ctx.arc(mx, my, 20, -Math.PI / 2, -Math.PI / 2 + TAU * h.charge); ctx.stroke();

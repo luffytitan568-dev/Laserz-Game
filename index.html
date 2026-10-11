@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>LASERZ — Neon Arena Tag</title>
-  <meta name="description" content="A fast neon laser tag arena shooter. Bank shots off mirrors, overcharge your beam, tag everyone.">
+  <meta name="description" content="A fast neon laser tag arena shooter. Bank shots off mirrors, super charge your beam, tag everyone.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
@@ -64,14 +64,20 @@
     </div>
 
     <div id="hud-bc">
-      <div class="heat">
-        <div class="heat-label"><span id="heat-label">LASER TEMP</span><span id="heat-state">NOMINAL</span></div>
+      <div class="heat ammo-panel">
+        <div class="heat-label"><span id="heat-label">VK-47 RIFLE</span><span id="heat-state">READY</span></div>
+        <div class="ammo-count"><b id="ammo-now">24</b><span id="ammo-max">/ 24</span></div>
         <div class="heat-bar"><div id="heat-fill"></div></div>
+        <div class="slots">
+          <span class="slot" id="slot-gun"><kbd id="key-gun">1</kbd><i id="slot-gun-name">VK-47</i></span>
+          <span class="slot" id="slot-knife"><kbd id="key-knife">2</kbd><i>KNIFE</i></span>
+          <span class="slot-reload"><kbd id="key-reload">R</kbd>RELOAD</span>
+        </div>
       </div>
       <div class="abilities">
-        <div class="ab" id="ab-jump"><div class="ab-ring"></div><div class="ab-icon">&#9650;</div><div class="ab-key">SPACE</div><div class="ab-name">JUMP</div></div>
-        <div class="ab" id="ab-dash"><div class="ab-ring"></div><div class="ab-icon">&#10148;</div><div class="ab-key">SHIFT</div><div class="ab-name">DASH</div></div>
-        <div class="ab" id="ab-charge"><div class="ab-ring"></div><div class="ab-icon" id="ab-charge-icon">&#9889;</div><div class="ab-key" id="ab-charge-key">RMB</div><div class="ab-name" id="ab-charge-name">OVERCHARGE</div></div>
+        <div class="ab" id="ab-jump"><div class="ab-ring"></div><kbd class="ab-bind" id="key-jump">Z</kbd><div class="ab-icon">&#9650;</div><div class="ab-key" id="alt-jump">SPACE</div><div class="ab-name">JUMP</div></div>
+        <div class="ab" id="ab-dash"><div class="ab-ring"></div><kbd class="ab-bind" id="key-dash">X</kbd><div class="ab-icon">&#10148;</div><div class="ab-key" id="alt-dash">SHIFT</div><div class="ab-name">DASH</div></div>
+        <div class="ab" id="ab-charge"><div class="ab-ring"></div><kbd class="ab-bind" id="key-charge">C</kbd><div class="ab-icon">&#9889;</div><div class="ab-key" id="alt-charge">HOLD · RMB</div><div class="ab-name">SUPER CHARGE</div></div>
       </div>
     </div>
 
@@ -381,10 +387,11 @@
         <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> MOVE</span>
         <span><kbd>MOUSE</kbd> AIM / LOOK</span>
         <span><kbd>LMB</kbd> FIRE</span>
-        <span class="v1-only"><kbd>RMB</kbd> OVERCHARGE</span>
-        <span class="v2-only"><kbd>R</kbd> RELOAD</span>
-        <span><kbd>SPACE</kbd> JUMP</span>
-        <span><kbd>SHIFT</kbd> DASH</span>
+        <span><kbd id="hint-jump">Z</kbd> JUMP</span>
+        <span><kbd id="hint-dash">X</kbd> DASH</span>
+        <span><kbd id="hint-charge">C</kbd> SUPER CHARGE</span>
+        <span><kbd id="hint-reload">R</kbd> RELOAD</span>
+        <span><kbd id="hint-gun">1</kbd><kbd id="hint-knife">2</kbd> GUN / KNIFE</span>
         <span><kbd>TAB</kbd> SCORES</span>
         <span><kbd>V</kbd> SWITCH VIEW</span>
       </div>
@@ -426,6 +433,8 @@
         <label>EFFECTS<input type="range" class="slider" min="0" max="100" data-set="sfx"></label>
         <label>MUSIC<input type="range" class="slider" min="0" max="100" data-set="music"></label>
         <label>MOUSE SENSITIVITY (FIRST PERSON)<input type="range" class="slider" min="1" max="100" data-set="sens"></label>
+        <div class="set-sub"><span>KEY BINDS</span><button class="mini-btn" id="binds-reset">RESET</button></div>
+        <div class="binds" id="binds"></div>
         <label class="toggle"><span>HEAD GLOW<small class="set-note">Heads glow in team colour for easier headshots. Turn off for plain heads (pro mode).</small></span><input type="checkbox" data-set="headGlow"><i></i></label>
         <label class="toggle">SCREEN SHAKE<input type="checkbox" data-set="shake"><i></i></label>
         <label class="toggle">VOICE ANNOUNCER<input type="checkbox" data-set="voice"><i></i></label>
@@ -446,16 +455,18 @@
             <li><span><kbd>MOUSE</kbd></span>Aim (top-down) / look around (first person)</li>
             <li><span><kbd>V</kbd></span>Switch between top-down and first-person view</li>
             <li><span><kbd>LMB</kbd></span>Fire laser (hold for auto)</li>
-            <li><span><kbd>RMB</kbd></span>Hold to overcharge, release to fire a piercing beam</li>
-            <li><span><kbd>SPACE</kbd></span>Big jump (in first person it lifts you over low shots)</li>
-            <li><span><kbd>SHIFT</kbd>/<kbd>Q</kbd></span>Dash</li>
-            <li><span><kbd>R</kbd></span>Reload (Lone Wolf)</li>
+            <li><span><kbd>C</kbd>/<kbd>RMB</kbd></span>Super charge: hold to charge, release to fire a piercing beam that does extra damage (4 s cooldown)</li>
+            <li><span><kbd>Z</kbd>/<kbd>SPACE</kbd></span>Big jump (in first person it lifts you over low shots)</li>
+            <li><span><kbd>X</kbd>/<kbd>SHIFT</kbd></span>Dash</li>
+            <li><span><kbd>1</kbd>/<kbd>2</kbd></span>Switch between your gun and your knife (or scroll the mouse wheel)</li>
+            <li><span><kbd>R</kbd></span>Reload</li>
+            <li><span>&nbsp;</span>Change any of these in <b>Settings → Key binds</b></li>
             <li><span><kbd>TAB</kbd></span>Scoreboard</li>
             <li><span><kbd>ESC</kbd></span>Pause</li>
           </ul>
           <h4>THE RULES</h4>
           <p>Your vest takes 4 hits. Get tagged and you're out for 3 seconds. Stay out of fire and the vest recharges.</p>
-          <p>Every shot heats your laser. Hit <b class="c-amber">100°</b> and it locks until it cools, so fire in bursts.</p>
+          <p>Guns have magazines: the <b>VK-47</b> holds 24 shots (2 s reload) and the <b>P9</b> holds 15 (1.2 s reload). The <b>knife</b> never runs out: one slash every 0.5 s for 50 damage, it makes you move faster, and it's silent on radar.</p>
           <h4>LONE WOLF (VERSION 2)</h4>
           <p>It's just you (100 HP) against waves of aimbots (150 HP each). Hitting the glowing <b class="c-amber">core</b> is a headshot for 50 damage. A body hit does 25. You carry 8 shots and reload in 2 s. Bots carry 3 shots and reload in 4 s.</p>
         </div>
@@ -469,7 +480,7 @@
           </ul>
           <h4>PRO TIPS</h4>
           <p><b class="c-cyan">Mirror walls</b> (the bright, hatched ones) reflect every laser. Bounce shots around corners for a <b>BANK SHOT</b>.</p>
-          <p>A full overcharge tags in one hit and goes through every operator in its path.</p>
+          <p>A full super charge tags in one hit in Arena Tag, and it goes through every operator in its path.</p>
           <p>In <b class="c-cyan">first person</b>, shots travel in 3D. Aim at the glowing head for a headshot. Aim too low and you hit the floor.</p>
           <p>Enemies show up on radar while they fire. Quiet players stay hidden.</p>
         </div>

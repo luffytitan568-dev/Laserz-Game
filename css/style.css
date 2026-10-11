@@ -689,3 +689,34 @@ table.hist td, table.hist th { white-space: nowrap; }
 @media (max-width: 640px) { .cards.maps { grid-template-columns: repeat(2, 1fr); } }
 .set-note { display: block; font-size: 11px; letter-spacing: .5px; color: var(--muted); font-weight: 500; text-transform: none; margin-top: 2px; }
 .set-grid .toggle { gap: 16px; }
+
+/* ammo panel, weapon slots, ability key binds */
+.ammo-panel { width: 280px; }
+.ammo-count { display: flex; align-items: baseline; gap: 6px; margin-top: 2px; }
+.ammo-count b { font-family: var(--display); font-weight: 900; font-size: 30px; line-height: 1; color: #fff; }
+.ammo-count span { font-family: var(--display); font-size: 13px; color: var(--muted); letter-spacing: 1px; }
+#heat-label { color: var(--text); font-family: var(--display); letter-spacing: 2px; }
+.slots { display: flex; gap: 6px; margin-top: 7px; font-size: 10px; letter-spacing: 1.5px; color: var(--muted); align-items: center; }
+.slots kbd { min-width: 16px; padding: 1px 4px; font-size: 10px; }
+.slot { display: flex; align-items: center; gap: 4px; padding: 2px 6px 2px 2px; border: 1px solid transparent; }
+.slot i { font-style: normal; }
+.slot.active { border-color: var(--cyan); color: var(--cyan); background: rgba(39,232,255,0.08); }
+.slot-reload { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+.ab-bind {
+  position: absolute; top: 4px; left: 4px; z-index: 1; margin: 0; min-width: 20px; padding: 1px 5px;
+  font-family: var(--display); font-size: 11px; color: #021017; background: var(--c); border-color: var(--c);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--c) 60%, transparent);
+}
+.ab:not(.ready) .ab-bind { background: rgba(255,255,255,0.12); color: var(--text); border-color: var(--line-strong); box-shadow: none; }
+.ab.charging { border-color: #fff; box-shadow: inset 0 0 18px rgba(255,182,39,0.45); }
+.ab-key { font-size: 8.5px; letter-spacing: 1px; }
+
+.set-sub { display: flex; justify-content: space-between; align-items: center; font-size: 11px; letter-spacing: 3px; color: var(--cyan); margin-top: 6px; padding-top: 10px; border-top: 1px solid rgba(255,255,255,0.05); }
+.mini-btn { background: none; border: 1px solid var(--line-strong); color: var(--muted); font-size: 10px; letter-spacing: 2px; padding: 4px 10px; }
+.mini-btn:hover { color: var(--cyan); border-color: var(--cyan); }
+.binds { display: flex; flex-direction: column; gap: 4px; }
+.bind-row { display: grid; grid-template-columns: 1fr auto 110px; align-items: center; gap: 10px; font-size: 12px; letter-spacing: 2px; color: var(--text); }
+.bind-alt { font-size: 10.5px; color: var(--muted); letter-spacing: 1px; }
+.bind-key { padding: 6px 8px; background: rgba(255,255,255,0.04); border: 1px solid var(--line-strong); border-bottom-width: 2px; font-family: var(--display); font-size: 12px; letter-spacing: 1px; color: var(--text); }
+.bind-key:hover { border-color: var(--cyan); color: var(--cyan); }
+.bind-key.listening { border-color: var(--amber); color: var(--amber); animation: pulse .8s infinite; }

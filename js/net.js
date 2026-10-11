@@ -194,6 +194,8 @@ const Net = (() => {
     lastInputAt.set(pid, now);
     p.angle = +m.a || 0; p.pitch = clamp(+m.pt || 0, -V3.PITCH_MAX, V3.PITCH_MAX);
     p.wantFire = !!m.f; p.wantCharge = !!m.c; p.fp = !!m.v;
+    const slot = m.w === 2 ? 'knife' : 'gun';
+    if (slot !== p.slot) p.wantSlot = slot;
     if (m.r) p.wantReload = true;
     // ignore positions sent before the guest learned about its latest respawn
     if (p.alive && m.sc === p.spawnCount && Number.isFinite(m.x) && Number.isFinite(m.y)) {
@@ -227,6 +229,7 @@ const Net = (() => {
         p.charging ? 1 : 0, r2(p.charge), r1(p.power.rapid), r1(p.power.rico), r1(p.power.haste),
         p.tags, p.deaths, p.assists, p.shots, p.hitsLanded, p.streak, p.bestStreak, p.spawnCount || 0,
         p.maxHp, Math.round(p.zoneTime), p.headshots, p.left ? 1 : 0,
+        p.slot === 'knife' ? 2 : 1, p.ammo, p.mag, r1(p.reloadT), r1(p.superCd),
       ]),
       ev: G.net.events.splice(0),
     };
@@ -306,6 +309,8 @@ const Net = (() => {
       p.power.rapid = a[15]; p.power.rico = a[16]; p.power.haste = a[17];
       p.tags = a[18]; p.deaths = a[19]; p.assists = a[20]; p.shots = a[21]; p.hitsLanded = a[22];
       p.streak = a[23]; p.bestStreak = a[24]; p.maxHp = a[26]; p.zoneTime = a[27]; p.headshots = a[28]; p.left = !!a[29];
+      if (!me) p.slot = a[30] === 2 ? 'knife' : 'gun';
+      p.ammo = a[31]; p.mag = a[32]; p.reloadT = a[33]; p.superCd = a[34];
     }
     for (const e of s.ev) guestEvent(e);
   }
@@ -338,6 +343,7 @@ const Net = (() => {
         G.emit('tag', { victim: v, by, info: e.info, tags: e.tags });
         break;
       }
+      case 'slash': { const p = P(e.p); if (p) slashFx(p, !!e.hit); break; }
       case 'power': { const p = P(e.p), pad = G.pads[e.i]; if (p && pad) powerFx(p, pad, e.t); break; }
       case 'count': G.emit('count', e.n); break;
       case 'go': G.emit('go'); break;
@@ -356,15 +362,18 @@ const Net = (() => {
       p.angle += angDiff(p.angle, p.ta) * k;
       p.recoil = Math.max(0, p.recoil - dt * 8);
       p.hurtFlash = Math.max(0, p.hurtFlash - dt * 5);
+      p.swingT = Math.max(0, p.swingT - dt);
     }
     const h = G.human;
     h.hurtFlash = Math.max(0, h.hurtFlash - dt * 5);
+    h.swingT = Math.max(0, h.swingT - dt);
     inputT += dt;
     if (inputT < INPUT_INT || !hostConn) return;
     inputT = 0;
     send(hostConn, {
       t: 'in', x: r1(h.x), y: r1(h.y), z: r1(h.z), a: r2(h.angle), pt: r2(h.pitch || 0),
       f: h.wantFire ? 1 : 0, c: h.wantCharge ? 1 : 0, r: h.wantReload ? 1 : 0, sc: h.spawnCount, v: G.view === 'fps' ? 1 : 0,
+      w: h.slot === 'knife' ? 2 : 1,
     });
     h.wantReload = false;
   };

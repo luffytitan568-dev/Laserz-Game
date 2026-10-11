@@ -49,18 +49,36 @@ These numbers live in `SURV` and `RUSH` at the top of `js/game.js`.
 
 ## Controls
 
-| Input | Action |
-| --- | --- |
-| `W` `A` `S` `D` / arrows | Move |
-| Mouse | Aim (top-down) / look (first person) |
-| Left click (hold) | Fire laser |
-| Right click or `E` (hold) | Overcharge (Arena Tag). Release to fire a piercing beam; a full charge tags in one hit |
-| `Space` | **Big jump**, about 2.6 m high. In first person it lifts you over low shots |
-| `Shift` / `Q` | Dash |
-| `R` | Reload (Lone Wolf, Bot Rush) |
-| `V` | Switch between top-down and first-person view |
-| `Tab` | Scoreboard |
-| `Esc` | Pause (in first person it also releases the mouse) |
+| Default key | Also | Action |
+| --- | --- | --- |
+| `W` `A` `S` `D` / arrows | | Move |
+| Mouse | | Aim (top-down) / look (first person) |
+| Left click (hold) | | Fire / slash with the knife |
+| **`Z`** | `Space` | **Jump**: big jump, about 2.6 m high. In first person it lifts you over low shots |
+| **`X`** | `Shift`, `Q` | **Dash** |
+| **`C`** (hold) | right click, `E` | **Super charge**: hold to charge, release to fire (see below) |
+| `R` | | Reload |
+| `1` / `2` | mouse wheel | Switch to your gun / your knife |
+| `V` | | Switch between top-down and first-person view |
+| `Tab` | | Scoreboard |
+| `Esc` | | Pause (in first person it also releases the mouse) |
+
+**Change the keys in Settings → Key binds.** Click an ability and press a new key.
+
+- **Taken keys:** picking a key another ability already uses swaps the two.
+- **Locked keys:** movement keys, `Esc`, `Tab`, `Enter` and `V` stay as they are.
+- **Labels follow your binds:** the ability boxes on the HUD always show the key bound to each ability.
+
+### Super charge
+
+Hold the super charge key (**C**) and your laser charges up for about 0.85 s. You move at about half speed while charging. Release to fire a thick beam that **goes through every enemy in a line** and does **extra damage**, depending on how long you charged (you need at least a quarter charge to fire):
+
+| Mode | Normal shot | Super charge (quarter → full) |
+| --- | --- | --- |
+| Arena Tag / Online | 25 | **51 → 100**: a full charge tags out a full-health player in one hit |
+| Lone Wolf / Bot Rush | 25 body, 50 head | **38 → 75** to the body, **75 → 150** to the head: a full-charge headshot takes out a 150 HP aimbot in one go |
+
+It also bounces off mirror walls and pushes you back a little. After firing it needs **4 seconds** to recharge, shown on the ability box.
 
 ## Arenas
 
@@ -93,12 +111,20 @@ It only changes how heads look on your screen, so each player picks their own, e
 
 ## Weapons
 
-Pick a gun on the setup screen or in the online lobby. It only changes the look and sound; damage is the same.
+You carry a **gun** (`1`) and a **knife** (`2`). The ammo panel at the bottom of the screen shows the weapon in your hand, rounds left out of the magazine, reload progress, and which slot is active.
 
-- **VK-47 rifle:** cartoon AK-47 style, with a wooden stock and handguard and a curved banana magazine.
-- **P9 pistol:** a compact sidearm with slide and grip.
+| Weapon | Magazine | Reload | Fire rate | Damage |
+| --- | --- | --- | --- | --- |
+| **VK-47 rifle** (cartoon AK-47) | 24 | 2.0 s | 6–7 shots/s | 25 |
+| **P9 pistol** | 15 | 1.2 s | 5–6 shots/s | 25 |
+| **Knife** | unlimited | 0.5 s between slashes | 2 slashes/s | 50 |
 
-Both are drawn cel-shaded with black outlines and a neon strip in your team colour, in first person, on other players and in the top-down view. Bots carry a mix of both.
+- **Lone Wolf / Bot Rush:** your gun holds 8 shots and reloads in 2 s; aimbots hold 3 and reload in 4 s.
+- **Reloading:** guns reload automatically when empty, or press `R`. Your gun keeps reloading while you hold the knife.
+- **Knife:** a short-range slash in front of you. You move 15% faster with it out, and it doesn't show you on the enemy radar.
+- **Rapid power-up:** refills your magazine and gives infinite ammo for 8 s.
+
+Pick your gun on the setup screen or in the online lobby. Both guns and the knife are drawn cel-shaded with black outlines and a neon strip in your team colour. Bots carry a mix of rifles and pistols.
 
 ## First person
 
@@ -144,7 +170,7 @@ Your player ID comes from your Google account, so it's the same on every device 
 ## Features
 
 - **3 arenas** with **mirror walls** that reflect lasers, so you can bank shots around corners.
-- **Laser heat, overcharge, dash and a big jump.**
+- **Magazines, a knife, super charge, dash and a big jump**, all on rebindable keys.
 - **Power-ups:** Rapid Fire, Overshield, Ricochet and Haste.
 - **Bots** find their way around walls, strafe, dodge (with dashes and jumps), grab power-ups and fight over the zone. There are 4 skill levels.
 - **Announcer and HUD:** multi-tags, streaks, Bank Shot, Revenge and more; heat, ammo and ability gauges; kill feed; radar; hit markers.

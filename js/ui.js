@@ -9,7 +9,29 @@ const store = {
 };
 
 const setup = Object.assign({ version: 1, view: 'top', weapon: 'rifle', callsign: 'OPERATOR', mode: 'tdm', map: 'foundry', diff: 'veteran', players: 8, minutes: 5 }, store.get('setup', {}));
-const settings = Object.assign({ master: 80, sfx: 80, music: 45, sens: 40, headGlow: true, shake: true, voice: true, bloom: true, fps: false }, store.get('settings', {}));
+const settings = Object.assign({ binds: {}, master: 80, sfx: 80, music: 45, sens: 40, headGlow: true, shake: true, voice: true, bloom: true, fps: false }, store.get('settings', {}));
+/* ---------------------------- key binds ---------------------------- */
+const BIND_DEFAULTS = { jump: 'KeyZ', dash: 'KeyX', charge: 'KeyC', reload: 'KeyR', gun: 'Digit1', knife: 'Digit2' };
+const BIND_LABELS = { jump: 'JUMP', dash: 'DASH', charge: 'SUPER CHARGE (hold)', reload: 'RELOAD', gun: 'GUN', knife: 'KNIFE' };
+// these keys always work as well, whatever the binds are
+const BIND_ALT = { jump: ['Space'], dash: ['ShiftLeft', 'ShiftRight', 'KeyQ'], charge: ['KeyE'], reload: [], gun: [], knife: [] };
+const BIND_ALT_LABEL = { jump: 'SPACE', dash: 'SHIFT', charge: 'HOLD · RMB', reload: '', gun: 'WHEEL', knife: 'WHEEL' };
+const RESERVED_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Escape', 'Tab', 'Enter', 'KeyV'];
+function keyLabel(code) {
+  if (!code) return '—';
+  if (code.startsWith('Key')) return code.slice(3);
+  if (code.startsWith('Digit')) return code.slice(5);
+  if (code.startsWith('Numpad')) return 'NUM ' + code.slice(6);
+  const names = { Space: 'SPACE', ShiftLeft: 'L-SHIFT', ShiftRight: 'R-SHIFT', ControlLeft: 'L-CTRL', ControlRight: 'R-CTRL', AltLeft: 'L-ALT', AltRight: 'R-ALT', CapsLock: 'CAPS', Backquote: '`', Minus: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Semicolon: ';', Quote: "'", Comma: ',', Period: '.', Slash: '/', Backslash: '\\' };
+  return names[code] || code.toUpperCase();
+}
+function actionFor(code) {
+  const b = settings.binds;
+  for (const k in b) if (b[k] === code) return k;
+  for (const k in BIND_ALT) if (BIND_ALT[k].includes(code)) return k;
+  return null;
+}
+
 // career totals are kept per player ID
 const CAREER0 = { matches: 0, wins: 0, tags: 0, streak: 0, bestWave: 0, bestScore: 0, bestRush: 0 };
 let career = Object.assign({}, CAREER0);
@@ -18,11 +40,14 @@ function loadCareer() {
   career = Object.assign({}, CAREER0, store.get('career.' + id, null) || {});
 }
 function saveCareer() { store.set('career.' + (Profile.current ? Profile.current.id : 'anon'), career); }
+settings.binds = Object.assign({}, BIND_DEFAULTS, settings.binds);
 const RANKS = [[0, 'RECRUIT'], [10, 'CADET'], [40, 'OPERATIVE'], [100, 'SPECIALIST'], [200, 'VANGUARD'], [400, 'ELITE'], [750, 'PHANTOM'], [1200, 'LEGEND']];
 const TIPS = [
   'Mirror walls bounce every laser. Aim at them to tag enemies hiding around corners.',
   'Fire in short bursts. An overheated laser leaves you defenceless for almost two seconds.',
-  'A fully charged overcharge beam tags in one hit and pierces everyone in a line.',
+  'Hold C to super charge. A full charge tags in one hit and pierces everyone in a line.',
+  'Press 2 for the knife: unlimited, silent on radar and you run faster. Press 1 to get your gun back.',
+  'Rebind Jump, Dash and Super charge in Settings → Key binds.',
   'Dash through a firefight to break the enemy\'s aim, then turn and fire.',
   'Enemies appear on radar only while they shoot. Stay quiet to flank them.',
   'Your vest recharges after 3.5 seconds without taking hits. Break line of sight to heal.',
@@ -515,8 +540,54 @@ document.querySelectorAll('[data-set]').forEach(el => {
   });
 });
 
+/* ---------------------------- key bind settings ---------------------------- */
+let rebinding = null;
+function renderBinds() {
+  $('binds').innerHTML = Object.keys(BIND_DEFAULTS).map(k => `
+    <div class="bind-row">
+      <span>${BIND_LABELS[k]}</span>
+      <span class="bind-alt">${BIND_ALT_LABEL[k] ? 'also ' + BIND_ALT_LABEL[k] : ''}</span>
+      <button class="bind-key ${rebinding === k ? 'listening' : ''}" data-bind="${k}">${rebinding === k ? 'PRESS A KEY…' : esc(keyLabel(settings.binds[k]))}</button>
+    </div>`).join('');
+  $('binds').querySelectorAll('.bind-key').forEach(b => b.addEventListener('click', e => {
+    e.stopPropagation();   // the list re-renders, so don't let the outside-click check see this click
+    rebinding = b.dataset.bind; Sound.sfx.uiSelect(); renderBinds();
+  }));
+}
+function captureBind(e) {
+  e.preventDefault(); e.stopPropagation();
+  const act = rebinding;
+  if (e.code === 'Escape') { rebinding = null; renderBinds(); return; }
+  if (RESERVED_KEYS.includes(e.code)) { toast(`${keyLabel(e.code)} IS USED FOR MOVING / MENUS`); return; }
+  // if another ability already uses this key, give it this ability's old key
+  const other = Object.keys(settings.binds).find(k => k !== act && settings.binds[k] === e.code);
+  if (other) settings.binds[other] = settings.binds[act];
+  settings.binds[act] = e.code;
+  rebinding = null;
+  store.set('settings', settings);
+  renderBinds(); refreshBindLabels();
+  toast(`${BIND_LABELS[act].replace(' (hold)', '')} → ${keyLabel(e.code)}`);
+}
+function refreshBindLabels() {
+  const b = settings.binds;
+  const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+  set('key-jump', keyLabel(b.jump)); set('key-dash', keyLabel(b.dash)); set('key-charge', keyLabel(b.charge));
+  set('key-reload', keyLabel(b.reload)); set('key-gun', keyLabel(b.gun)); set('key-knife', keyLabel(b.knife));
+  set('hint-jump', keyLabel(b.jump)); set('hint-dash', keyLabel(b.dash)); set('hint-charge', keyLabel(b.charge));
+  set('hint-reload', keyLabel(b.reload)); set('hint-gun', keyLabel(b.gun)); set('hint-knife', keyLabel(b.knife));
+}
+$('binds-reset').addEventListener('click', () => {
+  settings.binds = Object.assign({}, BIND_DEFAULTS); rebinding = null;
+  store.set('settings', settings); renderBinds(); refreshBindLabels(); toast('KEY BINDS RESET · Z JUMP · X DASH · C SUPER CHARGE');
+});
+renderBinds();
+refreshBindLabels();
+// stop listening for a key if the settings window is closed
+document.addEventListener('click', e => { if (rebinding && !e.target.closest('#binds')) { rebinding = null; renderBinds(); } });
+
 /* ---------------------------- input ---------------------------- */
 window.addEventListener('keydown', e => {
+  if (rebinding) { captureBind(e); return; }
   if (e.target.tagName === 'INPUT' && e.target.type !== 'range' && e.target.type !== 'checkbox') {
     if (e.code === 'Enter') { e.target.blur(); deploy(); }
     return;
@@ -532,19 +603,31 @@ window.addEventListener('keydown', e => {
   if (e.code === 'Tab') { e.preventDefault(); if (!G.attract && G.human) { renderScoreboard(); $('scoreboard').classList.remove('hidden'); } return; }
   if (e.code === 'Enter' && screen === 'menu') { deploy(); return; }
   if (inMenus() || screen === 'results') return;
-  if (e.code === 'Space') { if (!e.repeat) Input.jump = true; e.preventDefault(); }
-  if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyQ') { if (!e.repeat) Input.dash = true; e.preventDefault(); }
-  if (e.code === 'KeyE') Input.rmb = true;
-  if (e.code === 'KeyR' && !e.repeat) Input.reload = true;
+  const act = actionFor(e.code);
+  if (act) e.preventDefault();
+  if (!e.repeat) {
+    if (act === 'jump') Input.jump = true;
+    else if (act === 'dash') Input.dash = true;
+    else if (act === 'reload') Input.reload = true;
+    else if (act === 'gun' || act === 'knife') Input.slot = act;
+  }
+  if (act === 'charge') Input.charge = true;
   if (e.code === 'KeyV' && !e.repeat && !G.attract && G.human && G.state !== 'over') setView(G.view === 'fps' ? 'top' : 'fps');
   Input.keys[e.code] = true;
 });
 window.addEventListener('keyup', e => {
   Input.keys[e.code] = false;
   if (e.code === 'Tab') $('scoreboard').classList.add('hidden');
-  if (e.code === 'KeyE') Input.rmb = false;
+  if (actionFor(e.code) === 'charge') Input.charge = false;
 });
-window.addEventListener('blur', () => { Input.keys = {}; Input.lmb = Input.rmb = false; if (!G.attract) pauseGame(); });
+// mouse wheel swaps gun / knife
+let lastWheel = 0;
+window.addEventListener('wheel', e => {
+  if (G.attract || !G.human || inMenus() || performance.now() - lastWheel < 180) return;
+  lastWheel = performance.now();
+  Input.slot = (G.human.wantSlot || G.human.slot) === 'knife' ? 'gun' : 'knife';
+}, { passive: true });
+window.addEventListener('blur', () => { Input.keys = {}; Input.lmb = Input.rmb = Input.charge = false; if (!G.attract) pauseGame(); });
 window.addEventListener('mousemove', e => {
   Input.mx = e.clientX; Input.my = e.clientY;
   if (G.view === 'fps' && !G.attract && (G.state === 'playing' || G.state === 'countdown')) {
@@ -585,11 +668,9 @@ function hudInit() {
   const rush = m === 'rush';
   const surv = m === 'survival' || rush;
   $('mode-label').textContent = rush ? 'BOT RUSH · 30 SECONDS' : surv ? 'LONE WOLF · SURVIVE' : `${G.net ? 'ONLINE · ' : ''}${MODES[m].name} · ${m === 'zone' ? G.limit + ' PTS' : 'FIRST TO ' + G.limit}`;
-  $('heat-label').textContent = surv ? 'MAGAZINE' : 'LASER TEMP';
   $('st-deaths-label').textContent = surv ? 'HEADSHOTS' : 'DEATHS';
-  $('ab-charge-icon').innerHTML = surv ? '&#8635;' : '&#9889;';
-  $('ab-charge-key').textContent = surv ? 'R' : 'RMB';
-  $('ab-charge-name').textContent = surv ? 'RELOAD' : 'OVERCHARGE';
+  $('slot-gun-name').textContent = (WEAPONS[G.human.weapon] || WEAPONS.rifle).short;
+  refreshBindLabels();
   document.querySelector('.hp-ticks').style.visibility = surv ? 'hidden' : '';
   $('mm-map').textContent = G.map.name;
   $('v-name').textContent = G.human.name;
@@ -675,7 +756,7 @@ function updateHud() {
   setText('v-regen', regen ? 'RECHARGING ▲' : '');
   setStyle('fx-lowhp', 'opacity', h.alive && hp < 35 ? '1' : '0');
 
-  if (surv) updateAmmoHud(h); else updateHeatHud(h);
+  updateAmmoHud(h);
   setStyle('ab-dash', '--p', (1 - h.dashCd / (CFG.DASH_CD * (h.power.haste > 0 ? 0.55 : 1))).toFixed(3));
   $('ab-dash').classList.toggle('ready', h.dashCd <= 0);
   setStyle('ab-jump', '--p', h.z > 0 ? (1 - Math.min(1, h.z / 105)).toFixed(3) : '1');
@@ -687,29 +768,33 @@ function updateHud() {
 }
 
 function updateAmmoHud(h) {
+  const knife = h.slot === 'knife';
+  const st = gunStats(h);
   const reloading = h.reloadT > 0;
-  setStyle('heat-fill', 'width', (reloading ? (1 - h.reloadT / SURV.PLAYER_RELOAD) : h.ammo / h.mag) * 100 + '%');
-  $('heat-fill').classList.toggle('over', false);
-  $('heat-fill').classList.toggle('ammo', !reloading);
-  $('heat-fill').classList.toggle('reloading', reloading);
-  setText('heat-state', h.power.rapid > 0 ? 'RAPID · INFINITE' : reloading ? `RELOADING ${h.reloadT.toFixed(1)}s` : `${h.ammo} / ${h.mag}`);
-  $('heat-state').className = reloading ? 'hot' : h.ammo <= 2 ? 'over' : '';
-  setStyle('ab-charge', '--p', (reloading ? 1 - h.reloadT / SURV.PLAYER_RELOAD : 1).toFixed(3));
-  $('ab-charge').classList.toggle('ready', !reloading && h.ammo < h.mag);
-}
-
-function updateHeatHud(h) {
-  // heat
-  $('heat-fill').classList.remove('ammo', 'reloading');
-  setStyle('heat-fill', 'width', h.heat + '%');
-  $('heat-fill').classList.toggle('over', h.overheated);
-  const hs = h.power.rapid > 0 ? 'RAPID · NO HEAT' : h.overheated ? 'OVERHEATED' : h.heat > 70 ? 'HOT' : 'NOMINAL';
-  setText('heat-state', hs);
-  $('heat-state').className = h.overheated ? 'over' : h.heat > 70 ? 'hot' : '';
-
-  const cp = h.charging ? h.charge : h.overheated ? 0 : 1;
+  const rapid = h.power.rapid > 0;
+  setText('heat-label', knife ? 'KNIFE' : (isSurvival() ? (WEAPONS[h.weapon] || WEAPONS.rifle).short : st.name || 'GUN'));
+  if (knife) {
+    const f = 1 - Math.min(1, h.fireCd / KNIFE.interval);
+    setText('ammo-now', '∞'); setText('ammo-max', 'UNLIMITED');
+    setStyle('heat-fill', 'width', (f * 100) + '%');
+    setText('heat-state', f >= 1 ? 'READY' : 'SWING');
+    $('heat-state').className = f >= 1 ? '' : 'hot';
+  } else {
+    setText('ammo-now', rapid ? '∞' : String(h.ammo)); setText('ammo-max', '/ ' + h.mag);
+    setStyle('heat-fill', 'width', (reloading ? (1 - h.reloadT / st.reload) : h.ammo / Math.max(1, h.mag)) * 100 + '%');
+    const low = h.ammo <= Math.ceil(h.mag * 0.2);
+    setText('heat-state', rapid ? 'RAPID · INFINITE' : reloading ? `RELOADING ${h.reloadT.toFixed(1)}s` : h.ammo === 0 ? 'EMPTY' : low ? 'LOW AMMO' : 'READY');
+    $('heat-state').className = reloading ? 'hot' : low ? 'over' : '';
+  }
+  $('heat-fill').classList.toggle('ammo', knife || !reloading);
+  $('heat-fill').classList.toggle('reloading', !knife && reloading);
+  $('slot-gun').classList.toggle('active', !knife);
+  $('slot-knife').classList.toggle('active', knife);
+  // super charge ability: fills while charging, then refills over the cooldown
+  const cp = h.charging ? h.charge : 1 - h.superCd / CFG.SUPER_CD;
   setStyle('ab-charge', '--p', cp.toFixed(3));
-  $('ab-charge').classList.toggle('ready', !h.overheated && !h.charging);
+  $('ab-charge').classList.toggle('ready', h.superCd <= 0 && !h.charging);
+  $('ab-charge').classList.toggle('charging', h.charging);
 }
 
 function updatePowerChips(h) {

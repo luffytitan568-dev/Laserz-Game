@@ -499,13 +499,19 @@ const FPS = (() => {
     gm.group.rotation.y = -Math.PI / 2;
     gm.group.position.set(p.weapon === 'pistol' ? 26 : 28, 51, 8);   // grip in the right hand
     g.add(gm.group);
+    const km = makeKnifeModel(p.color, 0.35);
+    km.group.scale.setScalar(1.35);
+    km.group.rotation.y = -Math.PI / 2;
+    km.group.position.set(27, 50, 9);
+    km.group.visible = false;
+    g.add(km.group);
     const shieldMat = addMat(0x7cf8ff, 0.14);
     const shield = new THREE.Mesh(new THREE.SphereGeometry(p.r + 18, 20, 14), shieldMat);
     shield.position.y = 40; g.add(shield);
     const orb = new THREE.Mesh(new THREE.SphereGeometry(4 / gs, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }));
     orb.position.copy(gm.muzzle.position); gm.group.add(orb);
     world.add(g);
-    return { g, skin, shirt, pants, headMat, glowMat, gunGlow: gm.glow, shield, shieldMat, orb, halo, aura, legL, legR, armL, armR, phase: Math.random() * 6, color: p.color };
+    return { g, skin, shirt, pants, headMat, glowMat, gunGlow: gm.glow, gunGroup: gm.group, knifeGroup: km.group, shield, shieldMat, orb, halo, aura, legL, legR, armL, armR, phase: Math.random() * 6, color: p.color };
   }
 
   const AIM_POSE = { r: [1.33, 0.42], l: [1.38, -1.05] };   // [lift forward, turn inward]
@@ -528,6 +534,17 @@ const FPS = (() => {
       m.legL.rotation.set(0, 0, swing); m.legR.rotation.set(0, 0, -swing);
     }
     const kick = p.recoil * 0.12;
+    const knife = p.slot === 'knife';
+    m.gunGroup.visible = !knife; m.knifeGroup.visible = knife;
+    if (knife) {
+      // slash with the right arm; the knife follows the hand
+      const sw = p.swingT > 0 ? Math.sin((1 - p.swingT / 0.25) * Math.PI) : 0;
+      m.armR.rotation.set(0, 0.2 - sw * 1.1, 1.2 + sw * 0.3);
+      m.knifeGroup.rotation.set(0, -Math.PI / 2 - sw * 1.1, 0);
+      m.knifeGroup.position.set(24 + sw * 6, 50, 12 - sw * 16);
+      m.armL.rotation.set(0, 0, Math.sin(m.phase) * 0.5 * Math.min(1, Math.hypot(p.vx || 0, p.vy || 0) / CFG.SPEED));
+      return;
+    }
     m.armR.rotation.set(0, AIM_POSE.r[1], AIM_POSE.r[0] + kick);
     m.armL.rotation.set(0, AIM_POSE.l[1], AIM_POSE.l[0] + kick);
   }
@@ -636,17 +653,34 @@ const FPS = (() => {
     return { group: g, muzzle, glow };
   }
 
+  // cartoon combat knife, forward is -z
+  function makeKnifeModel(color, outline = 0.25) {
+    const g = new THREE.Group();
+    const glow = new THREE.MeshBasicMaterial({ color: col(color).clone() });
+    gunPart(g, box(1.6, 1.9, 6), toon(0x1e1a17), 0, 0, 2.2, 0, outline);          // handle
+    gunPart(g, box(2, 2.3, 1), toon(0x3a3f4a), 0, 0, 5.6, 0, outline);            // pommel
+    gunPart(g, box(1.2, 4.6, 1), toon(0x6b7280), 0, 0, -1.3, 0, outline);         // guard
+    gunPart(g, box(0.45, 2.2, 10), toon(0x9aa3ae), 0, 0.15, -6.8, 0, outline);    // blade
+    gunPart(g, box(0.5, 0.35, 9.4), toon(0xc9d0d8), 0, -0.95, -6.6, 0, 0);       // sharpened edge
+    gunPart(g, box(0.45, 1.55, 1.55), toon(0x9aa3ae), 0, 0.15, -11.6, Math.PI / 4, outline); // tip
+    gunPart(g, box(1.7, 0.3, 4), glow, 0, 0.98, 2.2, 0, 0);                       // neon grip line
+    const muzzle = new THREE.Object3D(); muzzle.position.set(0, 0, -12);
+    g.add(muzzle);
+    return { group: g, muzzle, glow };
+  }
+
   /* ---------- first-person weapon ---------- */
   const VIEW = {
     rifle:  { pos: [4.3, -5.0, -7.6], scale: 0.36 },
     pistol: { pos: [3.4, -4.2, -7.4], scale: 0.5 },
+    knife:  { pos: [5.2, -4.8, -8.5], scale: 0.42 },
   };
   let viewModels = {}, activeWeapon = null;
   function buildGun() {
     gun = new THREE.Group();
     camera.add(gun);
-    for (const w of ['rifle', 'pistol']) {
-      const m = makeGunModel(w, '#27e8ff', 0.3);
+    for (const w of ['rifle', 'pistol', 'knife']) {
+      const m = w === 'knife' ? makeKnifeModel('#27e8ff', 0.25) : makeGunModel(w, '#27e8ff', 0.3);
       m.group.scale.setScalar(VIEW[w].scale);
       m.orb = new THREE.Mesh(new THREE.SphereGeometry(1.2, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }));
       m.orb.position.copy(m.muzzle.position);
@@ -665,23 +699,24 @@ const FPS = (() => {
   }
 
   function animateGun(h, dt) {
-    setViewWeapon(h.weapon === 'pistol' ? 'pistol' : 'rifle');
+    setViewWeapon(h.slot === 'knife' ? 'knife' : h.weapon === 'pistol' ? 'pistol' : 'rifle');
     const base = VIEW[activeWeapon].pos;
     const surv = isSurvival();
     const speed = Math.min(1, Math.hypot(h.vx, h.vy) / CFG.SPEED);
     const bx = Math.cos(bobT) * 0.35 * speed, by = Math.abs(Math.sin(bobT)) * 0.45 * speed;
     let reloadTilt = 0;
-    if (surv && h.reloadT > 0) {
-      const f = 1 - h.reloadT / SURV.PLAYER_RELOAD;
+    if (h.reloadT > 0) {
+      const f = 1 - h.reloadT / gunStats(h).reload;
       reloadTilt = Math.sin(f * Math.PI) * 0.9;
     }
-    gun.position.set(base[0] + bx, base[1] - by - reloadTilt * 2.2, base[2] + h.recoil * 1.2);
-    gun.rotation.set(h.recoil * 0.12 - reloadTilt * 0.6, reloadTilt * 0.4, reloadTilt * 0.3);
+    // knife swing: slash across and forward
+    const sw = activeWeapon === 'knife' && h.swingT > 0 ? Math.sin((1 - h.swingT / 0.25) * Math.PI) : 0;
+    if (activeWeapon === 'knife') reloadTilt = 0;
+    gun.position.set(base[0] + bx - sw * 3.5, base[1] - by - reloadTilt * 2.2 + sw * 1.2, base[2] + h.recoil * 1.2 - sw * 3);
+    gun.rotation.set(h.recoil * 0.12 - reloadTilt * 0.6 - sw * 0.5, reloadTilt * 0.4 + sw * 0.9, reloadTilt * 0.3 + sw * 0.6);
     let c = col(h.color);
-    if (h.overheated) c = col('#ff2d6f');
-    else if (surv && h.reloadT > 0) c = col('#ffb627');
+    if (h.reloadT > 0 && activeWeapon !== 'knife') c = col('#ffb627');
     gunGlow.color.copy(c);
-    if (!surv && h.heat > 60 && !h.overheated) gunGlow.color.lerp(col('#ffb627'), (h.heat - 60) / 40);
     gunOrb.visible = h.charging || h.recoil > 0.6;
     gunOrb.scale.setScalar(h.charging ? 0.6 + h.charge * 1.8 : 1.4 * h.recoil);
     gun.visible = h.alive;

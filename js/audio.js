@@ -177,6 +177,17 @@ const Sound = (() => {
     lose() {
       [392, 370, 349, 262].forEach((f, i) => tone({ type: 'sawtooth', f0: f, dur: 0.35, vol: 0.08, when: i * 0.22, lp: 1500 }));
     },
+    slash(v = 1, pan = 0) {
+      noise({ ftype: 'bandpass', f0: 1200, f1: 5200, dur: 0.14, vol: 0.14 * v, pan, q: 1.2 });
+    },
+    stab(v = 1, pan = 0) {
+      tone({ type: 'square', f0: 220, f1: 70, dur: 0.12, vol: 0.12 * v, pan, lp: 1200 });
+      noise({ f0: 700, dur: 0.08, vol: 0.12 * v, pan, q: 1 });
+    },
+    swap() {
+      tone({ type: 'square', f0: 900, dur: 0.03, vol: 0.05, lp: 3000 });
+      tone({ type: 'square', f0: 600, dur: 0.04, vol: 0.05, lp: 3000, when: 0.05 });
+    },
     jump(v = 1, pan = 0) {
       tone({ type: 'sine', f0: 220, f1: 660, dur: 0.18, vol: 0.12 * v, pan });
       noise({ ftype: 'highpass', f0: 1500, f1: 5000, dur: 0.15, vol: 0.06 * v, pan });
