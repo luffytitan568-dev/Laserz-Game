@@ -687,3 +687,5 @@ table.hist td, table.hist th { white-space: nowrap; }
 .lbp-gun { font-family: var(--display); font-size: 9.5px; letter-spacing: 1.5px; color: var(--muted); border: 1px solid var(--line); padding: 2px 5px; }
 .cards.maps { grid-template-columns: repeat(4, 1fr); }
 @media (max-width: 640px) { .cards.maps { grid-template-columns: repeat(2, 1fr); } }
+.set-note { display: block; font-size: 11px; letter-spacing: .5px; color: var(--muted); font-weight: 500; text-transform: none; margin-top: 2px; }
+.set-grid .toggle { gap: 16px; }

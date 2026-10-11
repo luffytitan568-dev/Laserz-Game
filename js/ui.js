@@ -9,7 +9,7 @@ const store = {
 };
 
 const setup = Object.assign({ version: 1, view: 'top', weapon: 'rifle', callsign: 'OPERATOR', mode: 'tdm', map: 'foundry', diff: 'veteran', players: 8, minutes: 5 }, store.get('setup', {}));
-const settings = Object.assign({ master: 80, sfx: 80, music: 45, sens: 40, shake: true, voice: true, bloom: true, fps: false }, store.get('settings', {}));
+const settings = Object.assign({ master: 80, sfx: 80, music: 45, sens: 40, headGlow: true, shake: true, voice: true, bloom: true, fps: false }, store.get('settings', {}));
 // career totals are kept per player ID
 const CAREER0 = { matches: 0, wins: 0, tags: 0, streak: 0, bestWave: 0, bestScore: 0, bestRush: 0 };
 let career = Object.assign({}, CAREER0);
@@ -500,6 +500,7 @@ function applySettings() {
   G.settings.shake = settings.shake;
   G.settings.bloom = settings.bloom;
   G.settings.fps = settings.fps;
+  G.settings.headGlow = settings.headGlow;
   Input.sens = 0.0006 + settings.sens * 0.00005;
   $('fps').classList.toggle('hidden', !settings.fps);
   store.set('settings', settings);

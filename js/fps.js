@@ -431,50 +431,113 @@ const FPS = (() => {
     world.add(t);
   }
 
-  /* ---------- operators ---------- */
+  /* ---------- operators: Roblox-style "noob" avatars ---------- */
+  // Proportions fit the hitboxes: body cylinder to V3.BODY_TOP (62), head sphere at V3.HEAD_Z (69).
+  const NOOB = { skin: 0xf5cd30, shirt: 0x0d69ac, pants: 0x4b974b };
+  let faceTexture = null;
+  function noobFace() {
+    if (faceTexture) return faceTexture;
+    // the cylinder's UVs wrap around the head; u = 0.25 faces forward (+x)
+    faceTexture = canvasTex(256, (g, s) => {
+      g.fillStyle = '#f5cd30'; g.fillRect(0, 0, s, s);
+      const cx = s * 0.25, cy = s * 0.5;
+      g.fillStyle = '#111';
+      g.beginPath(); g.ellipse(cx - 16, cy - 16, 7, 13, 0, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.ellipse(cx + 16, cy - 16, 7, 13, 0, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = '#111'; g.lineWidth = 7; g.lineCap = 'round';
+      g.beginPath(); g.arc(cx, cy + 6, 26, 0.25 * Math.PI, 0.75 * Math.PI); g.stroke();
+    });
+    faceTexture.wrapS = THREE.RepeatWrapping;
+    return faceTexture;
+  }
+  const noobMat = hex => new THREE.MeshToonMaterial({ color: hex, gradientMap: toonGrad, emissive: 0x000000 });
+  // a limb that swings from its top: returns the pivot group
+  function limb(parent, mat, w, h, d, px, py, pz, outline) {
+    const pivot = new THREE.Group();
+    pivot.position.set(px, py, pz);
+    gunPart(pivot, box(w, h, d), mat, 0, -h / 2, 0, 0, outline);
+    parent.add(pivot);
+    return pivot;
+  }
+
   function makePlayerMesh(p) {
     const g = new THREE.Group();
-    const bodyMat = new THREE.MeshLambertMaterial({ color: 0x3a4680, emissive: 0x000000 });
-    const glowMat = new THREE.MeshBasicMaterial({ color: col(p.color).clone() });
-    const bodyH = V3.BODY_TOP - 3;
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(p.r * 0.82, p.r * 0.95, bodyH, 20), bodyMat);
-    body.position.y = bodyH / 2;
-    g.add(body);
-    for (const y of [16, 30, 44]) {
-      const band = new THREE.Mesh(new THREE.CylinderGeometry(p.r * 0.9 + 0.8, p.r * 0.9 + 0.8, 4, 24, 1, true), glowMat);
-      band.position.y = y; g.add(band);
-    }
-    const chest = new THREE.Mesh(new THREE.BoxGeometry(4, 10, 12), glowMat);
-    chest.position.set(p.r * 0.8, 32, 0); g.add(chest);
-    const shoulders = new THREE.Mesh(new THREE.CylinderGeometry(p.r * 0.95, p.r * 0.82, 5, 20), bodyMat);
-    shoulders.position.y = bodyH; g.add(shoulders);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(V3.HEAD_R, 20, 14), glowMat);
-    head.position.y = V3.HEAD_Z; g.add(head);
-    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: col(p.color), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.5 }));
-    halo.scale.setScalar(48); halo.position.y = V3.HEAD_Z; g.add(halo);
-    const aura = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: col(p.color), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.22 }));
+    const OL = 0.9;
+    const skin = noobMat(NOOB.skin), shirt = noobMat(NOOB.shirt), pants = noobMat(NOOB.pants);
+    const glowMat = new THREE.MeshBasicMaterial({ color: col(p.color).clone() });   // laser tag vest
+    // legs (pivot at the hip)
+    const legL = limb(g, pants, 8, 28, 9, 0, 28, -6.5, OL);
+    const legR = limb(g, pants, 8, 28, 9, 0, 28, 6.5, OL);
+    // torso
+    gunPart(g, box(14, 32, 30), shirt, 0, 44, 0, 0, OL);
+    // laser tag vest: chest plate, back plate, shoulder straps, belt
+    gunPart(g, box(1.6, 15, 18), glowMat, 7.6, 46, 0, 0, 0);
+    gunPart(g, box(1.6, 15, 18), glowMat, -7.6, 46, 0, 0, 0);
+    gunPart(g, box(15.4, 3, 5), glowMat, 0, 59.2, 9, 0, 0);
+    gunPart(g, box(15.4, 3, 5), glowMat, 0, 59.2, -9, 0, 0);
+    gunPart(g, box(15.4, 3.2, 30.6), glowMat, 0, 30, 0, 0, 0);
+    // arms (pivot at the shoulder), posed holding the gun forward
+    const armR = limb(g, skin, 8, 27, 8, 0, 56, 19, OL);
+    const armL = limb(g, skin, 8, 27, 8, 0, 56, -19, OL);
+    // head: classic cylinder with the smiley face
+    const headMat = new THREE.MeshToonMaterial({ map: noobFace(), gradientMap: toonGrad, emissive: 0x000000 });
+    const headGeo = new THREE.CylinderGeometry(8.5, 8.5, 15, 24);
+    const head = new THREE.Mesh(headGeo, headMat);
+    head.position.y = V3.HEAD_Z;
+    const headOutline = new THREE.Mesh(headGeo, outlineMat);
+    headOutline.scale.set(1.1, 1.08, 1.1);
+    head.add(headOutline);
+    g.add(head);
+    const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: col(p.color), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.35 }));
+    halo.scale.setScalar(46); halo.position.y = V3.HEAD_Z; g.add(halo);
+    const aura = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: col(p.color), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.16 }));
     aura.scale.set(70, 110, 1); aura.position.y = 36; g.add(aura);
-    // cartoon gun held at the side, pointing forward (+x in the operator's frame)
+    // cartoon gun in the hands, pointing forward (+x in the operator's frame)
     const gm = makeGunModel(p.weapon, p.color, 0.4);
-    const gs = p.weapon === 'pistol' ? 0.95 : 0.78;
+    const gs = p.weapon === 'pistol' ? 1.25 : 1.0;
     gm.group.scale.setScalar(gs);
     gm.group.rotation.y = -Math.PI / 2;
-    gm.group.position.set(p.weapon === 'pistol' ? p.r + 4 : p.r - 2, V3.GUN_Z, 7);
+    gm.group.position.set(p.weapon === 'pistol' ? 26 : 28, 51, 8);   // grip in the right hand
     g.add(gm.group);
     const shieldMat = addMat(0x7cf8ff, 0.14);
-    const shield = new THREE.Mesh(new THREE.SphereGeometry(p.r + 14, 20, 14), shieldMat);
+    const shield = new THREE.Mesh(new THREE.SphereGeometry(p.r + 18, 20, 14), shieldMat);
     shield.position.y = 40; g.add(shield);
     const orb = new THREE.Mesh(new THREE.SphereGeometry(4 / gs, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }));
     orb.position.copy(gm.muzzle.position); gm.group.add(orb);
     world.add(g);
-    return { g, bodyMat, glowMat, gunGlow: gm.glow, shield, shieldMat, orb, halo, color: p.color };
+    return { g, skin, shirt, pants, headMat, glowMat, gunGlow: gm.glow, shield, shieldMat, orb, halo, aura, legL, legR, armL, armR, phase: Math.random() * 6, color: p.color };
   }
 
-  function syncPlayers() {
+  const AIM_POSE = { r: [1.33, 0.42], l: [1.38, -1.05] };   // [lift forward, turn inward]
+  function poseNoob(m, p, dt) {
+    const speed = Math.hypot(p.vx || 0, p.vy || 0);
+    const moving = Math.min(1, speed / CFG.SPEED);
+    m.phase += dt * (3 + speed * 0.045);
+    if (p.falling) {
+      // flail on the way down
+      const w = Math.sin(G.time * 22) * 0.5;
+      m.armR.rotation.set(0, 0, 2.8 + w); m.armL.rotation.set(0, 0, 2.8 - w);
+      m.legL.rotation.set(0, 0, 0.6 + w); m.legR.rotation.set(0, 0, -0.6 - w);
+      return;
+    }
+    if (p.z > 0) {
+      // jump pose
+      m.legL.rotation.set(0, 0, 0.55); m.legR.rotation.set(0, 0, -0.35);
+    } else {
+      const swing = Math.sin(m.phase) * 0.75 * moving;
+      m.legL.rotation.set(0, 0, swing); m.legR.rotation.set(0, 0, -swing);
+    }
+    const kick = p.recoil * 0.12;
+    m.armR.rotation.set(0, AIM_POSE.r[1], AIM_POSE.r[0] + kick);
+    m.armL.rotation.set(0, AIM_POSE.l[1], AIM_POSE.l[0] + kick);
+  }
+
+  function syncPlayers(dt) {
     const h = G.human;
     for (const [p, m] of playerMeshes) {
       if (!G.players.includes(p)) { world.remove(m.g); disposeTree(m.g); playerMeshes.delete(p); }
     }
+    const headGlow = G.settings.headGlow;
     for (const p of G.players) {
       if (p === h) continue;
       let m = playerMeshes.get(p);
@@ -484,11 +547,16 @@ const FPS = (() => {
       if (!m.g.visible) continue;
       m.g.position.set(p.x, p.z, p.y);
       m.g.rotation.y = -p.angle;
+      poseNoob(m, p, dt);
       const f = p.hurtFlash;
-      m.bodyMat.emissive.setRGB(f * 0.8, f * 0.8, f * 0.8);
+      for (const mat of [m.skin, m.shirt, m.pants]) mat.emissive.setRGB(f * 0.9, f * 0.9, f * 0.9);
       m.glowMat.color.copy(col(p.color)).lerp(col('#ffffff'), f * 0.8);
-      m.gunGlow.color.copy(p.charging ? col('#ffffff') : col(p.color));
       if (p.hp < p.maxHp * 0.35) m.glowMat.color.multiplyScalar(0.55 + 0.45 * Math.abs(Math.sin(G.time * 10)));
+      // head glow setting: team-coloured glowing head (easier headshots) or a plain noob head
+      if (headGlow) m.headMat.emissive.copy(col(p.color)).multiplyScalar(0.22 + 0.08 * Math.sin(G.time * 4));
+      else m.headMat.emissive.setRGB(f * 0.9, f * 0.9, f * 0.9);
+      m.halo.visible = headGlow;
+      m.gunGlow.color.copy(p.charging ? col('#ffffff') : col(p.color));
       m.shield.visible = p.overshield > 0;
       m.orb.visible = p.charging;
       if (p.charging) m.orb.scale.setScalar(0.4 + p.charge * 1.3);
@@ -776,7 +844,7 @@ const FPS = (() => {
     if (Math.abs(camera.fov - fovNow) > 0.05) { camera.fov = fovNow; camera.updateProjectionMatrix(); }
 
     animateGun(h, dt);
-    syncPlayers();
+    syncPlayers(dt);
     syncPads();
     syncBeams();
     syncParticles();

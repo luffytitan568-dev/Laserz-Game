@@ -207,7 +207,7 @@ const G = {
   state: 'idle', attract: false, cfg: null, map: null, walls: [], players: [], beams: [], parts: [], texts: [], pads: [],
   time: 0, timeLeft: 0, teamScore: [0, 0], human: null, cam: { x: 1200, y: 800, zoom: 1, shake: 0, follow: null, followT: 0 },
   hitmarker: 0, hitmarkerKill: false, dmgInd: [], slowmo: 0, countdown: 0, firstBlood: false, zoneOwner: -1, zoneContested: false,
-  lastKillerOfHuman: null, matchTime: 0, view: 'top', settings: { shake: true, bloom: true, fps: false }, listeners: {},
+  lastKillerOfHuman: null, matchTime: 0, view: 'top', settings: { shake: true, bloom: true, fps: false, headGlow: true }, listeners: {},
 };
 G.on = (ev, fn) => { (G.listeners[ev] = G.listeners[ev] || []).push(fn); };
 G.emit = (ev, ...a) => { (G.listeners[ev] || []).forEach(fn => fn(...a)); };
@@ -1614,6 +1614,14 @@ function drawPads(bloom) {
   }
 }
 
+/* Classic Roblox "noob" colours: yellow skin, blue shirt, green pants */
+const NOOB_2D = { skin: '#f5cd30', shirt: '#0d69ac', pants: '#4b974b' };
+function mixHex(a, b, t) {
+  const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16);
+  const ch = (sh) => Math.round(((pa >> sh) & 255) * (1 - t) + ((pb >> sh) & 255) * t);
+  return '#' + ((1 << 24) | (ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).slice(1);
+}
+
 /* Cartoon guns (top-down): drawn as a side profile along the aim direction, black outlines. */
 function gunPart(c, fill, draw) { c.fillStyle = fill; c.beginPath(); draw(); c.fill(); c.stroke(); }
 function drawGun2D(p, rec, c = ctx) {
@@ -1667,24 +1675,32 @@ function drawPlayer(p, bloom) {
   ctx.save(); ctx.rotate(p.angle);
   drawGun2D(p, p.recoil * 4);
   ctx.restore();
-  // body
-  ctx.fillStyle = p.hurtFlash > 0 ? `rgba(255,255,255,${0.35 + p.hurtFlash * 0.5})` : '#0a0f1f';
-  ctx.beginPath(); ctx.arc(0, 0, p.r, 0, TAU); ctx.fill();
-  ctx.strokeStyle = p.color; ctx.lineWidth = 3; ctx.stroke();
-  // vest integrity arc
-  ctx.strokeStyle = p.hp < 35 ? '#ff2d6f' : '#ffffff'; ctx.globalAlpha *= 0.85; ctx.lineWidth = 2.5;
-  ctx.beginPath(); ctx.arc(0, 0, p.r - 6, -Math.PI / 2, -Math.PI / 2 + TAU * (p.hp / p.maxHp)); ctx.stroke();
-  if (isSurvival()) {
-    // head hitbox: the glowing core
-    ctx.fillStyle = p.color; ctx.globalAlpha = blink ? 0.4 : 0.95;
-    ctx.beginPath(); ctx.arc(0, 0, SURV.HEAD_R - 1.5, 0, TAU); ctx.fill();
-  }
-  ctx.globalAlpha = blink ? 0.45 : 1;
-  // visor
+  // Roblox-style "noob", seen from above: blue shoulders in a team vest, yellow arms on the gun, yellow head
+  const flash = p.hurtFlash > 0 ? p.hurtFlash : 0;
+  const tint = (hex) => flash ? `rgba(255,255,255,${0.35 + flash * 0.55})` : hex;
   ctx.save(); ctx.rotate(p.angle);
-  ctx.strokeStyle = p.color; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.arc(0, 0, p.r - 1, -0.5, 0.5); ctx.stroke();
+  ctx.lineJoin = 'round'; ctx.strokeStyle = '#05060a'; ctx.lineWidth = 1.6;
+  const limb = (x, y, w, h, rot) => { ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.beginPath(); ctx.rect(0, -h / 2, w, h); ctx.fill(); ctx.stroke(); ctx.restore(); };
+  ctx.fillStyle = tint(NOOB_2D.skin);
+  limb(-1, 13, 17, 6.5, -0.32);   // right arm reaching to the grip
+  limb(-1, -13, 20, 6.5, 0.62);   // left arm across to the handguard
+  ctx.fillStyle = tint(NOOB_2D.shirt);
+  ctx.beginPath(); ctx.rect(-6.5, -15, 13, 30); ctx.fill(); ctx.stroke();               // torso / shoulders
+  ctx.fillStyle = p.color;                                                              // laser tag vest
+  ctx.fillRect(-6.5, -15, 3, 30); ctx.fillRect(3.5, -15, 3, 30);
+  ctx.fillRect(-6.5, -3, 13, 6);
   ctx.restore();
+  // head (the headshot target): plain yellow, or glowing team colour with the head-glow setting
+  const glowHead = G.settings.headGlow;
+  if (glowHead && G.settings.bloom) { ctx.shadowColor = p.color; ctx.shadowBlur = 12; }
+  ctx.fillStyle = tint(glowHead ? mixHex(NOOB_2D.skin, p.color, 0.55) : NOOB_2D.skin);
+  ctx.strokeStyle = glowHead ? p.color : '#05060a'; ctx.lineWidth = glowHead ? 2.2 : 1.6;
+  ctx.beginPath(); ctx.arc(0, 0, SURV.HEAD_R + 0.5, 0, TAU); ctx.fill(); ctx.stroke();
+  ctx.shadowBlur = 0;
+  // vest integrity arc
+  ctx.strokeStyle = p.hp < p.maxHp * 0.35 ? '#ff2d6f' : p.color; ctx.globalAlpha *= 0.6; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(0, 0, p.r + 3, -Math.PI / 2, -Math.PI / 2 + TAU * (p.hp / p.maxHp)); ctx.stroke();
+  ctx.globalAlpha = blink ? 0.45 : 1;
   // overshield
   if (p.overshield > 0) {
     ctx.save(); ctx.rotate(G.time * 2);

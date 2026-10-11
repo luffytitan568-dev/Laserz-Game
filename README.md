@@ -74,6 +74,23 @@ These numbers live in `SURV` and `RUSH` at the top of `js/game.js`.
 
 Bots path around craters and won't dash into them, but they can still get knocked in. Arena layouts, themes and physics live in `js/maps.js`.
 
+## Characters
+
+Every operator is a classic Roblox-style **noob**:
+
+- **Look:** a yellow blocky head with the smiley face, yellow arms, a blue shirt and green pants.
+- **Team colour:** a glowing laser-tag vest in your team's colour over the shirt.
+- **Animation:** the legs walk, both arms hold the gun, and noobs flail when they fall into a crater.
+
+The head sits exactly on the headshot hitbox.
+
+**Settings → Head glow:**
+
+- **On (default):** heads glow in the team colour, so headshots are easier to line up.
+- **Off:** plain yellow heads, for a pro experience.
+
+It only changes how heads look on your screen, so each player picks their own, even online.
+
 ## Weapons
 
 Pick a gun on the setup screen or in the online lobby. It only changes the look and sound; damage is the same.
@@ -142,7 +159,7 @@ js/config.js       Google Client ID and PeerJS server settings
 js/audio.js        synthesized sound effects and music
 js/maps.js         arena layouts, themes, pits, per-arena physics and map previews
 js/game.js         simulation, AI, lasers, modes and top-down rendering
-js/fps.js          first-person 3D renderer (Three.js), themed arenas and cartoon gun models
+js/fps.js          first-person 3D renderer (Three.js), themed arenas, noob avatars and cartoon gun models
 js/net.js          online lobby and match sync (PeerJS)
 js/stats.js        profile and player ID, Google sign-in, match history, stats charts
 js/ui.js           screens, HUD, announcer, scoreboard, results and settings
