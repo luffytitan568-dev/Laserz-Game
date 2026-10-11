@@ -1,6 +1,6 @@
 # LASERZ — Neon Arena Tag
 
-A fast laser tag arena shooter that runs in the browser. You play it top-down or in first person, against bots or with friends online. There is no build step.
+A fast first-person laser tag arena shooter that runs in the browser. You play against bots or with friends online. There is no build step.
 
 ## Play
 
@@ -52,23 +52,22 @@ These numbers live in `SURV` and `RUSH` at the top of `js/game.js`.
 | Default key | Also | Action |
 | --- | --- | --- |
 | `W` `A` `S` `D` / arrows | | Move |
-| Mouse | | Aim (top-down) / look (first person) |
+| Mouse | | Look around and aim (click the game to capture the mouse) |
 | Left click (hold) | | Fire / slash with the knife |
-| **`Z`** | `Space` | **Jump**: big jump, about 2.6 m high. In first person it lifts you over low shots |
+| **`Z`** | `Space` | **Jump**: big jump, about 2.6 m high. It lifts you over low shots |
 | **`X`** | `Shift`, `Q` | **Dash** |
 | **`C`** (hold) | right click, `E` | **Super charge**: hold to charge, release to fire (see below) |
 | `R` | | Reload |
 | `1` | mouse wheel | Gun |
 | **`3`** | `2`, mouse wheel | **Knife** |
 | **`M`** | | **Map**: full-screen arena map showing you, your team and every opponent / bot (press again or `Esc` to close; the match keeps running) |
-| `V` | | Switch between top-down and first-person view |
 | `Tab` | | Scoreboard |
-| `Esc` | | Pause (in first person it also releases the mouse) |
+| `Esc` | | Pause and release the mouse |
 
 **Change the keys in Settings → Key binds.** Click an ability and press a new key.
 
 - **Taken keys:** picking a key another ability already uses swaps the two.
-- **Locked keys:** movement keys, `Esc`, `Tab`, `Enter` and `V` stay as they are.
+- **Locked keys:** movement keys, `Esc`, `Tab` and `Enter` stay as they are.
 - **Labels follow your binds:** the ability boxes on the HUD always show the key bound to each ability.
 
 ### Super charge
@@ -130,13 +129,12 @@ Pick your gun on the setup screen or in the online lobby. Both guns and the knif
 
 ## First person
 
-Pick **CAMERA → FIRST PERSON** on the setup screen or in the lobby, or press `V` in a match.
+LASERZ is played in first person only. The menus show a 3D chase camera following the demo match behind them.
 
 - **Shots travel in 3D.** A headshot means hitting the glowing head; aim too high and you miss, too low and you hit the floor. Jumping lifts your whole hitbox.
 - **Lock-on warnings:** in Lone Wolf and Bot Rush, red arcs around the crosshair point to bots locking onto you.
-- **Each player picks their own view online.** Your camera decides how your own shots travel.
 
-The 3D view uses [Three.js](https://threejs.org) r128, included in `vendor/three/`.
+If your browser can't start WebGL, the game tells you how to turn on hardware acceleration instead of starting. The 3D view uses [Three.js](https://threejs.org) r128, included in `vendor/three/`.
 
 ## Online play
 
@@ -186,7 +184,7 @@ css/style.css      UI styling
 js/config.js       Google Client ID and PeerJS server settings
 js/audio.js        synthesized sound effects and music
 js/maps.js         arena layouts, themes, pits, per-arena physics and map previews
-js/game.js         simulation, AI, lasers, modes and top-down rendering
+js/game.js         simulation, AI, lasers, modes, HUD and radar/map drawing
 js/fps.js          first-person 3D renderer (Three.js), themed arenas, noob avatars and cartoon gun models
 js/net.js          online lobby and match sync (PeerJS)
 js/stats.js        profile and player ID, Google sign-in, match history, stats charts

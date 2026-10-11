@@ -214,7 +214,7 @@ const G = {
   state: 'idle', attract: false, cfg: null, map: null, walls: [], players: [], beams: [], parts: [], texts: [], pads: [],
   time: 0, timeLeft: 0, teamScore: [0, 0], human: null, cam: { x: 1200, y: 800, zoom: 1, shake: 0, follow: null, followT: 0 },
   hitmarker: 0, hitmarkerKill: false, dmgInd: [], slowmo: 0, countdown: 0, firstBlood: false, zoneOwner: -1, zoneContested: false,
-  lastKillerOfHuman: null, matchTime: 0, view: 'top', settings: { shake: true, bloom: true, fps: false, headGlow: true }, listeners: {},
+  lastKillerOfHuman: null, matchTime: 0, view: 'fps', settings: { shake: true, bloom: true, fps: false, headGlow: true }, listeners: {},
 };
 G.on = (ev, fn) => { (G.listeners[ev] = G.listeners[ev] || []).push(fn); };
 G.emit = (ev, ...a) => { (G.listeners[ev] || []).forEach(fn => fn(...a)); };
@@ -1318,8 +1318,7 @@ function render() {
   if (fpsActive()) {
     // the 3D renderer draws the world; this canvas only carries the HUD layer on top
     ctx.clearRect(0, 0, VW, VH);
-    FPS.overlay(ctx, VW, VH);
-    drawScreenHud();
+    if (!G.attract && G.human) { FPS.overlay(ctx, VW, VH); drawScreenHud(); }
     return;
   }
   ctx.fillStyle = G.map ? G.map.theme.bg : '#020309'; ctx.fillRect(0, 0, VW, VH);
@@ -1825,7 +1824,8 @@ function drawPlayer(p, bloom) {
   }
 }
 
-function fpsActive() { return G.view === 'fps' && !G.attract && !!G.human && !!G.map && typeof FPS !== 'undefined' && FPS.ready; }
+// the game is first person only; the menus show a 3D chase camera of the demo match
+function fpsActive() { return G.view === 'fps' && !!G.map && (G.attract || !!G.human) && typeof FPS !== 'undefined' && FPS.ready; }
 function drawScreenHud() {
   const h = G.human;
   const fp = fpsActive();

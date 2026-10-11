@@ -16,7 +16,7 @@ const BIND_LABELS = { jump: 'JUMP', dash: 'DASH', charge: 'SUPER CHARGE (hold)',
 // these keys always work as well, whatever the binds are
 const BIND_ALT = { jump: ['Space'], dash: ['ShiftLeft', 'ShiftRight', 'KeyQ'], charge: ['KeyE'], reload: [], gun: [], knife: ['Digit2'], map: [] };
 const BIND_ALT_LABEL = { jump: 'SPACE', dash: 'SHIFT', charge: 'HOLD · RMB', reload: '', gun: 'WHEEL', knife: '2 · WHEEL', map: '' };
-const RESERVED_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Escape', 'Tab', 'Enter', 'KeyV'];
+const RESERVED_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Escape', 'Tab', 'Enter'];
 function keyLabel(code) {
   if (!code) return '—';
   if (code.startsWith('Key')) return code.slice(3);
@@ -88,7 +88,6 @@ function initMenu() {
   }));
   requestAnimationFrame(() => document.querySelectorAll('#weapon-cards .card').forEach(c => drawGunPreview(c.querySelector('canvas'), c.dataset.weapon)));
   segment('diff-seg', 'diff', v => v);
-  segment('view-seg', 'view', v => v);
   segment('time-seg', 'minutes', v => +v);
 
   const bots = $('bots');
@@ -124,7 +123,6 @@ function refreshMenu() {
   document.querySelectorAll('#map-cards .card').forEach(c => c.classList.toggle('active', c.dataset.map === setup.map));
   document.querySelectorAll('#diff-seg button').forEach(b => b.classList.toggle('active', b.dataset.v === setup.diff));
   document.querySelectorAll('#time-seg button').forEach(b => b.classList.toggle('active', +b.dataset.v === setup.minutes));
-  document.querySelectorAll('#view-seg button').forEach(b => b.classList.toggle('active', b.dataset.v === setup.view));
   document.querySelectorAll('#weapon-cards .card').forEach(c => c.classList.toggle('active', c.dataset.weapon === setup.weapon));
   $('bots-val').textContent = setup.players;
   // version 1 = Arena Tag, 2 = Lone Wolf, 3 = Bot Rush
@@ -200,8 +198,8 @@ function deploy() {
   document.body.classList.add('playing');
   if (Net.role) Net.leave(true);
   const mode = setup.version === 2 ? 'survival' : setup.version === 3 ? 'rush' : setup.mode;
-  G.view = setup.view === 'fps' && FPS.ready ? 'fps' : 'top';
-  if (setup.view === 'fps' && !FPS.ready) toast('FIRST PERSON NEEDS WEBGL · USING TOP-DOWN');
+  if (!FPS.ready) { show3DError(); return; }
+  G.view = 'fps';
   lockPointer();
   G.startMatch({ mode, map: setup.map, diff: setup.diff, players: setup.players, minutes: setup.minutes, callsign: setup.callsign, weapon: setup.weapon }, false);
   Sound.playMusic('battle');
@@ -225,12 +223,22 @@ document.addEventListener('pointerlockchange', () => {
   // Esc releases the mouse in first person: treat it as pause
   if (G.view === 'fps') pauseGame();
 });
-function setView(v) {
-  if (v === 'fps' && !FPS.ready) { toast('FIRST PERSON NEEDS WEBGL'); return; }
-  G.view = v; setup.view = v; saveSetup(); refreshMenu();
-  if (v === 'fps') { lockPointer(); if (G.human) G.human.pitch = 0; }
-  else unlockPointer();
-  toast(v === 'fps' ? 'FIRST-PERSON VIEW' : 'TOP-DOWN VIEW');
+// LASERZ is first person only, so it needs 3D graphics (WebGL) to run
+function show3DError() {
+  toast('3D GRAPHICS COULD NOT START');
+  const why = typeof THREE === 'undefined'
+    ? 'The 3D engine did not load. Check your internet connection and reload the page.'
+    : 'Your browser could not start 3D graphics (WebGL). Turn on hardware acceleration in your browser settings, then reload.';
+  setOnlineStatus && setOnlineStatus(why, 'error');
+  alertBox(why);
+}
+function alertBox(msg) {
+  let el = document.getElementById('gl-error');
+  if (!el) {
+    el = document.createElement('div'); el.id = 'gl-error'; el.className = 'gl-error';
+    document.body.appendChild(el);
+  }
+  el.innerHTML = `<b>3D GRAPHICS COULD NOT START</b><span>${esc(msg)}</span><button class="btn" onclick="this.parentNode.remove()">OK</button>`;
 }
 let toastTimer = null;
 function toast(msg) {
@@ -470,7 +478,6 @@ function renderLobby() {
   $('lb-players').querySelectorAll('.lbp-swap').forEach(b => b.addEventListener('click', () => Net.swapTeam(b.dataset.pid)));
   const segSet = (id, v) => document.querySelectorAll(`#${id} button`).forEach(b => { b.classList.toggle('active', b.dataset.v === String(v)); b.disabled = !host && id !== 'lb-view' && id !== 'lb-weapon'; });
   segSet('lb-mode', st.mode); segSet('lb-map', st.map); segSet('lb-time', st.minutes); segSet('lb-diff', st.diff);
-  segSet('lb-view', setup.view);
   const meL = L.players.find(p => p.pid === Net.myPid);
   segSet('lb-weapon', meL && meL.weapon ? meL.weapon : setup.weapon);
   $('lb-bots').value = st.bots; $('lb-bots').disabled = !host; $('lb-bots-val').textContent = st.bots;
@@ -487,9 +494,6 @@ $('lb-map').innerHTML = Object.keys(MAP_DEFS).map(k => `<button data-v="${k}">${
 });
 document.querySelectorAll('#lb-weapon button').forEach(b => b.addEventListener('click', () => {
   Sound.sfx.uiSelect(); setup.weapon = b.dataset.v; saveSetup(); Net.setWeapon(setup.weapon); renderLobby();
-}));
-document.querySelectorAll('#lb-view button').forEach(b => b.addEventListener('click', () => {
-  Sound.sfx.uiSelect(); setup.view = b.dataset.v; saveSetup(); renderLobby();
 }));
 $('lb-bots').addEventListener('input', () => { $('lb-bots-val').textContent = $('lb-bots').value; Net.setSettings({ bots: +$('lb-bots').value }); });
 $('lb-start').addEventListener('click', () => { Sound.init(); Net.startMatch(); });
@@ -512,7 +516,8 @@ Net.onStart = (cfg, roster, me) => {
   document.querySelectorAll('.modal').forEach(m => m.classList.add('hidden'));
   $('hud').classList.remove('hidden');
   document.body.classList.add('playing');
-  G.view = setup.view === 'fps' && FPS.ready ? 'fps' : 'top';
+  if (!FPS.ready) show3DError();
+  G.view = 'fps';
   lockPointer();
   G.startMatch(Object.assign({}, cfg, { players: roster.length, callsign: Profile.current.name, net: { role: Net.role, roster, me } }), false);
   Sound.playMusic('battle');
@@ -626,7 +631,6 @@ window.addEventListener('keydown', e => {
     else if (act === 'map') toggleMap();
   }
   if (act === 'charge') Input.charge = true;
-  if (e.code === 'KeyV' && !e.repeat && !G.attract && G.human && G.state !== 'over') setView(G.view === 'fps' ? 'top' : 'fps');
   Input.keys[e.code] = true;
 });
 window.addEventListener('keyup', e => {

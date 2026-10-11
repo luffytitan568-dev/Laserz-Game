@@ -84,10 +84,15 @@ const FPS = (() => {
     sun = new THREE.DirectionalLight(0xffffff, 0.55);
     sun.position.set(0.4, 1, 0.25);
     scene.add(sun);
-    composer = new THREE.EffectComposer(renderer);
-    composer.addPass(new THREE.RenderPass(scene, camera));
-    bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(512, 512), 1.0, 0.5, 0.2);
-    composer.addPass(bloomPass);
+    // the glow (bloom) is optional: if its add-on scripts didn't load, render without it
+    if (THREE.EffectComposer && THREE.RenderPass && THREE.UnrealBloomPass) {
+      try {
+        composer = new THREE.EffectComposer(renderer);
+        composer.addPass(new THREE.RenderPass(scene, camera));
+        bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(512, 512), 1.0, 0.5, 0.2);
+        composer.addPass(bloomPass);
+      } catch (e) { composer = null; bloomPass = null; }
+    }
     buildGun();
     buildParticles();
     resize();
@@ -98,8 +103,7 @@ const FPS = (() => {
     const w = innerWidth, h = innerHeight, pr = Math.min(1.5, window.devicePixelRatio || 1);
     renderer.setPixelRatio(pr);
     renderer.setSize(w, h, false);
-    composer.setPixelRatio(pr);
-    composer.setSize(w, h);
+    if (composer) { composer.setPixelRatio(pr); composer.setSize(w, h); }
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
   }
@@ -261,8 +265,7 @@ const FPS = (() => {
     sun.color.setHex(L.sun); sun.intensity = L.sunI;
     scene.fog.color.setHex(theme.fog); scene.fog.density = theme.fogDensity;
     renderer.setClearColor(theme.fog);
-    bloomPass.strength = theme.bloom;
-    bloomPass.threshold = theme.bloomThreshold;
+    if (bloomPass) { bloomPass.strength = theme.bloom; bloomPass.threshold = theme.bloomThreshold; }
     if (theme.style === 'space' && !stars) {
       const n = 1500, pos = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) {
@@ -860,6 +863,7 @@ const FPS = (() => {
     if (!active) return;
     if (builtFor !== G.matchId) build();
     const h = G.human;
+    if (G.attract || !h) { spectate(dt); return; }
 
     // camera
     const speed = Math.min(1, Math.hypot(h.vx, h.vy) / CFG.SPEED);
@@ -885,7 +889,31 @@ const FPS = (() => {
     syncParticles();
     syncLockLines();
 
-    if (G.settings.bloom) composer.render();
+    if (G.settings.bloom && composer) composer.render();
+    else renderer.render(scene, camera);
+  }
+
+  // menus: a chase camera behind whichever bot the demo match is following
+  const chase = { x: 0, y: 0, z: 0, lx: 0, ly: 0, lz: 0, init: false };
+  function spectate(dt) {
+    const f = G.cam.follow || G.players[0];
+    if (!f) return;
+    const dx = Math.cos(f.angle), dy = Math.sin(f.angle);
+    const tx = f.x - dx * 130, ty = f.y - dy * 130, tz = 120 + f.z;
+    const lx = f.x + dx * 160, ly = f.y + dy * 160, lz = 45 + f.z;
+    const k = chase.init ? Math.min(1, dt * 2.5) : 1;
+    chase.x += (tx - chase.x) * k; chase.y += (ty - chase.y) * k; chase.z += (tz - chase.z) * k;
+    chase.lx += (lx - chase.lx) * k; chase.ly += (ly - chase.ly) * k; chase.lz += (lz - chase.lz) * k;
+    chase.init = true;
+    camera.position.set(chase.x, chase.z, chase.y);
+    camera.lookAt(chase.lx, chase.lz, chase.ly);
+    if (Math.abs(camera.fov - 70) > 0.05) { camera.fov = 70; camera.updateProjectionMatrix(); }
+    gun.visible = false;
+    syncPlayers(dt);
+    syncPads();
+    syncBeams();
+    syncParticles();
+    if (G.settings.bloom && composer) composer.render();
     else renderer.render(scene, camera);
   }
 
@@ -898,7 +926,7 @@ const FPS = (() => {
   function inFront(h, x, y) { return (x - h.x) * Math.cos(h.angle) + (y - h.y) * Math.sin(h.angle) > 0; }
 
   function overlay(ctx, VW, VH) {
-    if (!api.ready || builtFor !== G.matchId) return;
+    if (!api.ready || builtFor !== G.matchId || !G.human || G.attract) return;
     const h = G.human;
     const surv = isSurvival();
     ctx.textAlign = 'center';

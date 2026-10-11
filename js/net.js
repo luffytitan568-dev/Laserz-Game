@@ -180,7 +180,11 @@ const Net = (() => {
     snapT = 0;
     api.onStart(cfg, roster, 0);
   };
-  api.endMatch = () => { api.inMatch = false; };
+  api.endMatch = () => {
+    // flush a last snapshot so guests always get the final events (the match-over one included)
+    if (api.role === 'host' && api.inMatch) { snapT = SNAP_INT; api.hostTick(0); }
+    api.inMatch = false;
+  };
   api.backToLobby = () => {
     api.inMatch = false;
     if (api.role === 'host') pushLobby();

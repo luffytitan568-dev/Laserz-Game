@@ -735,3 +735,7 @@ table.hist td, table.hist th { white-space: nowrap; }
 .mapview-counts { color: var(--amber); }
 .mapview-close { margin-left: auto; display: flex; align-items: center; gap: 6px; }
 #bigmap { display: block; }
+
+.gl-error { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 60; width: min(440px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 10px; padding: 20px 22px; background: var(--panel-solid); border: 1px solid var(--pink); clip-path: var(--clip); font-weight: 500; line-height: 1.45; }
+.gl-error b { font-family: var(--display); letter-spacing: 3px; color: var(--pink); }
+.gl-error .btn { align-self: flex-end; }

@@ -249,8 +249,6 @@
         <input type="range" id="lb-bots" min="0" max="10" step="1" value="4" class="slider">
         <div class="group-label">YOUR WEAPON</div>
         <div class="seg" id="lb-weapon"><button data-v="rifle">VK-47 RIFLE</button><button data-v="pistol">P9 PISTOL</button></div>
-        <div class="group-label">YOUR CAMERA</div>
-        <div class="seg" id="lb-view"><button data-v="top">&#9635; TOP-DOWN</button><button data-v="fps">&#9673; FIRST PERSON</button></div>
         <button id="lb-start" class="deploy lb-start"><span>START MATCH</span><i></i></button>
         <div id="lb-wait" class="lb-wait hidden">WAITING FOR THE HOST TO START&hellip;</div>
       </section>
@@ -388,11 +386,6 @@
 
     <div class="deploy-wrap">
       <div class="deploy-row">
-        <div class="view-toggle" id="view-seg">
-          <small>CAMERA</small>
-          <button data-v="top">&#9635; TOP-DOWN</button>
-          <button data-v="fps">&#9673; FIRST PERSON</button>
-        </div>
         <button id="deploy" class="deploy"><span>DEPLOY</span><i></i></button>
       </div>
       <div class="controls-hint">
@@ -406,7 +399,6 @@
         <span><kbd id="hint-gun">1</kbd><kbd id="hint-knife">3</kbd> GUN / KNIFE</span>
         <span><kbd id="hint-map">M</kbd> MAP</span>
         <span><kbd>TAB</kbd> SCORES</span>
-        <span><kbd>V</kbd> SWITCH VIEW</span>
       </div>
     </div>
   </div>
@@ -465,8 +457,7 @@
           <h4>CONTROLS</h4>
           <ul class="keys">
             <li><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>Move</li>
-            <li><span><kbd>MOUSE</kbd></span>Aim (top-down) / look around (first person)</li>
-            <li><span><kbd>V</kbd></span>Switch between top-down and first-person view</li>
+            <li><span><kbd>MOUSE</kbd></span>Look around and aim. Click the game to capture the mouse; Esc releases it</li>
             <li><span><kbd>LMB</kbd></span>Fire laser (hold for auto)</li>
             <li><span><kbd>C</kbd>/<kbd>RMB</kbd></span>Super charge: hold to charge, release to fire a piercing beam that does extra damage (4 s cooldown)</li>
             <li><span><kbd>Z</kbd>/<kbd>SPACE</kbd></span>Big jump (in first person it lifts you over low shots)</li>
