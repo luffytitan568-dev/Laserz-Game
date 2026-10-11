@@ -58,7 +58,9 @@ These numbers live in `SURV` and `RUSH` at the top of `js/game.js`.
 | **`X`** | `Shift`, `Q` | **Dash** |
 | **`C`** (hold) | right click, `E` | **Super charge**: hold to charge, release to fire (see below) |
 | `R` | | Reload |
-| `1` / `2` | mouse wheel | Switch to your gun / your knife |
+| `1` | mouse wheel | Gun |
+| **`3`** | `2`, mouse wheel | **Knife** |
+| **`M`** | | **Map**: full-screen arena map showing you, your team and every opponent / bot (press again or `Esc` to close; the match keeps running) |
 | `V` | | Switch between top-down and first-person view |
 | `Tab` | | Scoreboard |
 | `Esc` | | Pause (in first person it also releases the mouse) |
@@ -111,7 +113,7 @@ It only changes how heads look on your screen, so each player picks their own, e
 
 ## Weapons
 
-You carry a **gun** (`1`) and a **knife** (`2`). The ammo panel at the bottom of the screen shows the weapon in your hand, rounds left out of the magazine, reload progress, and which slot is active.
+You carry a **gun** (`1`) and a **knife** (`3`, or `2`). The ammo panel at the bottom of the screen shows the weapon in your hand, rounds left out of the magazine, reload progress, and which slot is active.
 
 | Weapon | Magazine | Reload | Fire rate | Damage |
 | --- | --- | --- | --- | --- |

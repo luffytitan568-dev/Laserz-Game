@@ -11,11 +11,11 @@ const store = {
 const setup = Object.assign({ version: 1, view: 'top', weapon: 'rifle', callsign: 'OPERATOR', mode: 'tdm', map: 'foundry', diff: 'veteran', players: 8, minutes: 5 }, store.get('setup', {}));
 const settings = Object.assign({ binds: {}, master: 80, sfx: 80, music: 45, sens: 40, headGlow: true, shake: true, voice: true, bloom: true, fps: false }, store.get('settings', {}));
 /* ---------------------------- key binds ---------------------------- */
-const BIND_DEFAULTS = { jump: 'KeyZ', dash: 'KeyX', charge: 'KeyC', reload: 'KeyR', gun: 'Digit1', knife: 'Digit2' };
-const BIND_LABELS = { jump: 'JUMP', dash: 'DASH', charge: 'SUPER CHARGE (hold)', reload: 'RELOAD', gun: 'GUN', knife: 'KNIFE' };
+const BIND_DEFAULTS = { jump: 'KeyZ', dash: 'KeyX', charge: 'KeyC', reload: 'KeyR', gun: 'Digit1', knife: 'Digit3', map: 'KeyM' };
+const BIND_LABELS = { jump: 'JUMP', dash: 'DASH', charge: 'SUPER CHARGE (hold)', reload: 'RELOAD', gun: 'GUN', knife: 'KNIFE', map: 'MAP' };
 // these keys always work as well, whatever the binds are
-const BIND_ALT = { jump: ['Space'], dash: ['ShiftLeft', 'ShiftRight', 'KeyQ'], charge: ['KeyE'], reload: [], gun: [], knife: [] };
-const BIND_ALT_LABEL = { jump: 'SPACE', dash: 'SHIFT', charge: 'HOLD · RMB', reload: '', gun: 'WHEEL', knife: 'WHEEL' };
+const BIND_ALT = { jump: ['Space'], dash: ['ShiftLeft', 'ShiftRight', 'KeyQ'], charge: ['KeyE'], reload: [], gun: [], knife: ['Digit2'], map: [] };
+const BIND_ALT_LABEL = { jump: 'SPACE', dash: 'SHIFT', charge: 'HOLD · RMB', reload: '', gun: 'WHEEL', knife: '2 · WHEEL', map: '' };
 const RESERVED_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Escape', 'Tab', 'Enter', 'KeyV'];
 function keyLabel(code) {
   if (!code) return '—';
@@ -40,6 +40,8 @@ function loadCareer() {
   career = Object.assign({}, CAREER0, store.get('career.' + id, null) || {});
 }
 function saveCareer() { store.set('career.' + (Profile.current ? Profile.current.id : 'anon'), career); }
+// v2 of the binds: knife moved to 3 (2 still works) and M opens the map
+if ((settings.bindsV || 1) < 2) { if (settings.binds.knife === 'Digit2') settings.binds.knife = 'Digit3'; settings.bindsV = 2; }
 settings.binds = Object.assign({}, BIND_DEFAULTS, settings.binds);
 const RANKS = [[0, 'RECRUIT'], [10, 'CADET'], [40, 'OPERATIVE'], [100, 'SPECIALIST'], [200, 'VANGUARD'], [400, 'ELITE'], [750, 'PHANTOM'], [1200, 'LEGEND']];
 const TIPS = [
@@ -266,7 +268,16 @@ function resumeGame() {
   document.body.classList.add('playing');
   lockPointer();
 }
+// full-screen arena map (M). The match keeps running underneath.
+function toggleMap(force) {
+  const open = force != null ? force : !G.mapOpen;
+  if (open && (G.attract || !G.human || screen)) return;
+  G.mapOpen = open;
+  $('mapview').classList.toggle('hidden', !open);
+  if (open) { $('mapview-title').textContent = `${G.map.name} · ${G.net ? 'ONLINE · ' : ''}${MODES[G.cfg.mode].name}`; Sound.sfx.ui(); }
+}
 function leaveGameView() {
+  toggleMap(false);
   Sound.chargeStop();
   unlockPointer();
   document.body.classList.remove('playing');
@@ -575,6 +586,7 @@ function refreshBindLabels() {
   set('key-reload', keyLabel(b.reload)); set('key-gun', keyLabel(b.gun)); set('key-knife', keyLabel(b.knife));
   set('hint-jump', keyLabel(b.jump)); set('hint-dash', keyLabel(b.dash)); set('hint-charge', keyLabel(b.charge));
   set('hint-reload', keyLabel(b.reload)); set('hint-gun', keyLabel(b.gun)); set('hint-knife', keyLabel(b.knife));
+  set('key-map', keyLabel(b.map)); set('hint-map', keyLabel(b.map));
 }
 $('binds-reset').addEventListener('click', () => {
   settings.binds = Object.assign({}, BIND_DEFAULTS); rebinding = null;
@@ -593,6 +605,7 @@ window.addEventListener('keydown', e => {
     return;
   }
   Sound.init();
+  if (e.code === 'Escape' && G.mapOpen) { toggleMap(false); return; }
   if (e.code === 'Escape') {
     const openModal = [...document.querySelectorAll('.modal')].find(m => !m.classList.contains('hidden'));
     if (openModal) { openModal.classList.add('hidden'); return; }
@@ -610,6 +623,7 @@ window.addEventListener('keydown', e => {
     else if (act === 'dash') Input.dash = true;
     else if (act === 'reload') Input.reload = true;
     else if (act === 'gun' || act === 'knife') Input.slot = act;
+    else if (act === 'map') toggleMap();
   }
   if (act === 'charge') Input.charge = true;
   if (e.code === 'KeyV' && !e.repeat && !G.attract && G.human && G.state !== 'over') setView(G.view === 'fps' ? 'top' : 'fps');
@@ -658,6 +672,7 @@ function setStyle(id, prop, v) {
 }
 
 function hudInit() {
+  toggleMap(false);
   for (const k in hudCache) delete hudCache[k];
   $('killfeed').innerHTML = '';
   $('powerups').innerHTML = '';

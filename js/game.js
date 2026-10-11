@@ -1933,6 +1933,88 @@ function renderMinimap() {
   mmc.globalAlpha = 1;
 }
 
+/* ---------------------------- full-screen map (M) ---------------------------- */
+// Shows the whole arena with every player: you, your team and all opponents / bots.
+const bigmap = document.getElementById('bigmap');
+const bmc = bigmap.getContext('2d');
+G.mapOpen = false;
+function renderBigMap() {
+  if (!G.mapOpen || !G.map || !G.human) return;
+  const scale = Math.min(Math.min(VW * 0.88, 1250) / G.map.W, (VH * 0.72) / G.map.H);
+  const w = Math.round(G.map.W * scale), h = Math.round(G.map.H * scale);
+  if (bigmap.width !== Math.round(w * DPR) || bigmap.height !== Math.round(h * DPR)) {
+    bigmap.width = Math.round(w * DPR); bigmap.height = Math.round(h * DPR);
+    bigmap.style.width = w + 'px'; bigmap.style.height = h + 'px';
+    bigmap.parentElement.style.width = (w + 32) + 'px';   // the card hugs the map; the header wraps
+  }
+  const MP = PREVIEW[G.map.theme.style] || PREVIEW.neon;
+  const c = bmc, s = scale * DPR, k = 1 / scale; // k: one screen pixel in world units
+  c.setTransform(1, 0, 0, 1, 0, 0);
+  c.fillStyle = MP.floor; c.fillRect(0, 0, bigmap.width, bigmap.height);
+  c.setTransform(s, 0, 0, s, 0, 0);
+  c.strokeStyle = MP.grid; c.lineWidth = k;
+  for (let x = 0; x <= G.map.W; x += 160) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, G.map.H); c.stroke(); }
+  for (let y = 0; y <= G.map.H; y += 160) { c.beginPath(); c.moveTo(0, y); c.lineTo(G.map.W, y); c.stroke(); }
+  if (G.cfg.mode !== 'ffa' && !isSurvival()) {
+    c.fillStyle = 'rgba(39,232,255,0.10)'; c.fillRect(40, 40, 320, G.map.H - 80);
+    c.fillStyle = 'rgba(255,45,111,0.10)'; c.fillRect(G.map.W - 360, 40, 320, G.map.H - 80);
+  }
+  if (G.cfg.mode === 'zone') {
+    const z = G.map.zone;
+    c.fillStyle = G.zoneContested ? 'rgba(255,182,39,0.22)' : G.zoneOwner >= 0 ? TEAM_COLORS[G.zoneOwner] + '38' : 'rgba(255,255,255,0.07)';
+    c.strokeStyle = 'rgba(255,255,255,0.4)'; c.lineWidth = 2 * k; c.setLineDash([10 * k, 8 * k]);
+    c.beginPath(); c.arc(z.x, z.y, z.r, 0, TAU); c.fill(); c.stroke(); c.setLineDash([]);
+  }
+  for (const q of G.pits) {
+    c.fillStyle = '#000'; c.fillRect(q.x, q.y, q.w, q.h);
+    c.strokeStyle = '#f2c230'; c.lineWidth = 3 * k; c.setLineDash([8 * k, 6 * k]); c.strokeRect(q.x, q.y, q.w, q.h); c.setLineDash([]);
+  }
+  for (const wl of G.walls) { c.fillStyle = wallPreviewColor(MP, wl); c.fillRect(wl.x, wl.y, wl.w, wl.h); }
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  for (const pad of G.pads) {
+    if (!pad.active) continue;
+    const P = POWERS[pad.type];
+    c.fillStyle = P.color; c.globalAlpha = 0.9;
+    c.beginPath(); c.arc(pad.x, pad.y, 9 * k, 0, TAU); c.fill(); c.globalAlpha = 1;
+    c.fillStyle = '#05060a'; c.font = `900 ${10 * k}px Orbitron, sans-serif`; c.fillText(P.glyph, pad.x, pad.y + 0.5 * k);
+  }
+  // players
+  const me = G.human;
+  const order = G.players.filter(p => p !== me).concat([me]);
+  for (const p of order) {
+    if (!p.alive || p.left) continue;
+    const mine = p === me, ally = !mine && !isEnemy(me, p);
+    const r = (mine ? 9 : 7) * k;
+    // facing
+    c.strokeStyle = p.color; c.lineWidth = 2.5 * k;
+    c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(p.x + Math.cos(p.angle) * r * 2.4, p.y + Math.sin(p.angle) * r * 2.4); c.stroke();
+    c.fillStyle = p.color;
+    c.beginPath();
+    if (!mine && !ally) { c.moveTo(p.x, p.y - r * 1.2); c.lineTo(p.x + r * 1.2, p.y); c.lineTo(p.x, p.y + r * 1.2); c.lineTo(p.x - r * 1.2, p.y); c.closePath(); }  // enemies are diamonds
+    else c.arc(p.x, p.y, r, 0, TAU);
+    c.fill();
+    c.strokeStyle = mine ? '#ffffff' : '#05060a'; c.lineWidth = (mine ? 2.5 : 1.5) * k; c.stroke();
+    if (mine) {
+      c.strokeStyle = 'rgba(255,255,255,' + (0.35 + 0.35 * Math.sin(G.time * 5)) + ')'; c.lineWidth = 2 * k;
+      c.beginPath(); c.arc(p.x, p.y, r + 7 * k, 0, TAU); c.stroke();
+    }
+    // name + health
+    c.font = `700 ${11 * k}px Rajdhani, sans-serif`;
+    c.fillStyle = mine ? '#ffffff' : p.color;
+    c.fillText(mine ? 'YOU' : p.name, p.x, p.y - r - 9 * k);
+    const bw = 26 * k, hp = clamp(p.hp / p.maxHp, 0, 1);
+    c.fillStyle = 'rgba(0,0,0,0.6)'; c.fillRect(p.x - bw / 2, p.y + r + 4 * k, bw, 3 * k);
+    c.fillStyle = hp < 0.35 ? '#ff2d6f' : p.color; c.fillRect(p.x - bw / 2, p.y + r + 4 * k, bw * hp, 3 * k);
+  }
+  c.textBaseline = 'alphabetic';
+  // counts for the legend
+  const enemies = G.players.filter(p => p.alive && isEnemy(me, p)).length;
+  const allies = G.players.filter(p => p.alive && p !== me && !isEnemy(me, p)).length;
+  const el = document.getElementById('mapview-counts');
+  const txt = `${allies} ALLIES · ${enemies} ${isSurvival() ? 'AIMBOTS' : 'ENEMIES'} ALIVE`;
+  if (el && el.textContent !== txt) el.textContent = txt;
+}
+
 /* ---------------------------- main loop ---------------------------- */
 let last = performance.now(), fpsAcc = 0, fpsFrames = 0, fpsVal = 60;
 function frame(now) {
@@ -1941,7 +2023,7 @@ function frame(now) {
   G.lastDt = dt;
   update(dt);
   render();
-  if (!G.attract && G.human) renderMinimap();
+  if (!G.attract && G.human) { renderMinimap(); renderBigMap(); }
   G.emit('frame', dt);
   fpsAcc += dt; fpsFrames++;
   if (fpsAcc > 0.5) { fpsVal = Math.round(fpsFrames / fpsAcc); fpsAcc = 0; fpsFrames = 0; }

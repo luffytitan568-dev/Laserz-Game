@@ -720,3 +720,18 @@ table.hist td, table.hist th { white-space: nowrap; }
 .bind-key { padding: 6px 8px; background: rgba(255,255,255,0.04); border: 1px solid var(--line-strong); border-bottom-width: 2px; font-family: var(--display); font-size: 12px; letter-spacing: 1px; color: var(--text); }
 .bind-key:hover { border-color: var(--cyan); color: var(--cyan); }
 .bind-key.listening { border-color: var(--amber); color: var(--amber); animation: pulse .8s infinite; }
+
+/* full-screen map (M) */
+#mapview { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(3,4,10,0.55); backdrop-filter: blur(3px); animation: fadeIn .15s; }
+.mapview-card { padding: 14px 16px 16px; background: rgba(9,13,28,0.92); border: 1px solid var(--line-strong); clip-path: var(--clip); box-shadow: 0 30px 80px rgba(0,0,0,0.6); }
+.mapview-head { display: flex; align-items: center; gap: 18px; margin-bottom: 10px; font-size: 11px; letter-spacing: 2px; color: var(--muted); flex-wrap: wrap; }
+.mapview-title { font-family: var(--display); font-size: 14px; letter-spacing: 4px; color: var(--text); }
+.mapview-legend { display: flex; align-items: center; gap: 6px; }
+.mapview-legend i { display: inline-block; width: 10px; height: 10px; margin-left: 8px; }
+.lg-you { border-radius: 50%; background: #fff; }
+.lg-ally { border-radius: 50%; background: #9fb0d0; }
+.lg-enemy { background: #9fb0d0; transform: rotate(45deg) scale(.85); }
+.lg-pad { border-radius: 50%; background: var(--amber); }
+.mapview-counts { color: var(--amber); }
+.mapview-close { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+#bigmap { display: block; }

@@ -70,7 +70,7 @@
         <div class="heat-bar"><div id="heat-fill"></div></div>
         <div class="slots">
           <span class="slot" id="slot-gun"><kbd id="key-gun">1</kbd><i id="slot-gun-name">VK-47</i></span>
-          <span class="slot" id="slot-knife"><kbd id="key-knife">2</kbd><i>KNIFE</i></span>
+          <span class="slot" id="slot-knife"><kbd id="key-knife">3</kbd><i>KNIFE</i></span>
           <span class="slot-reload"><kbd id="key-reload">R</kbd>RELOAD</span>
         </div>
       </div>
@@ -82,6 +82,18 @@
     </div>
 
     <div id="minimap-wrap"><canvas id="minimap"></canvas><div class="mm-label"><span>RADAR</span><span id="mm-map">FOUNDRY</span></div></div>
+
+    <div id="mapview" class="hidden">
+      <div class="mapview-card">
+        <div class="mapview-head">
+          <span class="mapview-title" id="mapview-title">ARENA MAP</span>
+          <span class="mapview-legend"><i class="lg-you"></i>YOU <i class="lg-ally"></i>ALLIES <i class="lg-enemy"></i>ENEMIES <i class="lg-pad"></i>POWER-UPS</span>
+          <span class="mapview-counts" id="mapview-counts"></span>
+          <span class="mapview-close"><kbd id="key-map">M</kbd> CLOSE</span>
+        </div>
+        <canvas id="bigmap"></canvas>
+      </div>
+    </div>
 
     <div id="death-screen" class="hidden">
       <div class="ds-title">VEST DEACTIVATED</div>
@@ -391,7 +403,8 @@
         <span><kbd id="hint-dash">X</kbd> DASH</span>
         <span><kbd id="hint-charge">C</kbd> SUPER CHARGE</span>
         <span><kbd id="hint-reload">R</kbd> RELOAD</span>
-        <span><kbd id="hint-gun">1</kbd><kbd id="hint-knife">2</kbd> GUN / KNIFE</span>
+        <span><kbd id="hint-gun">1</kbd><kbd id="hint-knife">3</kbd> GUN / KNIFE</span>
+        <span><kbd id="hint-map">M</kbd> MAP</span>
         <span><kbd>TAB</kbd> SCORES</span>
         <span><kbd>V</kbd> SWITCH VIEW</span>
       </div>
@@ -458,7 +471,8 @@
             <li><span><kbd>C</kbd>/<kbd>RMB</kbd></span>Super charge: hold to charge, release to fire a piercing beam that does extra damage (4 s cooldown)</li>
             <li><span><kbd>Z</kbd>/<kbd>SPACE</kbd></span>Big jump (in first person it lifts you over low shots)</li>
             <li><span><kbd>X</kbd>/<kbd>SHIFT</kbd></span>Dash</li>
-            <li><span><kbd>1</kbd>/<kbd>2</kbd></span>Switch between your gun and your knife (or scroll the mouse wheel)</li>
+            <li><span><kbd>1</kbd>/<kbd>3</kbd></span>Gun / knife (2 also takes out the knife, or scroll the mouse wheel)</li>
+            <li><span><kbd>M</kbd></span>Open the full arena map: you, your team and every opponent</li>
             <li><span><kbd>R</kbd></span>Reload</li>
             <li><span>&nbsp;</span>Change any of these in <b>Settings → Key binds</b></li>
             <li><span><kbd>TAB</kbd></span>Scoreboard</li>
