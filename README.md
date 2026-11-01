@@ -39,10 +39,12 @@ In Lone Wolf and Bot Rush:
 | Vest | 100 HP | 150 HP |
 | Magazine | 8 shots | 3 shots |
 | Reload | 2 s (`R`, or automatic when empty) | 4 s |
-| Aim | yours | perfect: they never miss |
+| Aim | yours | sharp, but they lose their aim sometimes (see below) |
 
 - **Headshots:** a headshot does **50** damage and a body hit does **25**.
 - **Bot warning:** a bot shows a red lock-on line for 0.6 s before it fires.
+- **Aimbots miss sometimes:** about 1 in 4 shots goes wide. It's more likely when you're moving (+15%), dashing or jumping (+25%) or more than 15 m away (+10%), up to 70%.
+- **Shake them off:** dashing or jumping while a bot is locking on has a 50% chance to break its lock, so it has to start over.
 - **Bot Rush:** keeps 3 aimbots in the arena. If you're tagged you're back in 1.2 s, but the clock keeps running.
 
 These numbers live in `SURV` and `RUSH` at the top of `js/game.js`.

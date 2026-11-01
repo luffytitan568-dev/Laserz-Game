@@ -63,6 +63,9 @@ const SURV = {
   BOT_MAG: 3, BOT_FIRE_INT: 0.45, BOT_RELOAD: 4,
   BOT_LOCK: 0.6,              // aimbot needs a clear line on you this long before it opens fire
   BOT_HEAD_CHANCE: 0.2,       // share of aimbot shots that go for the head
+  // aimbots lose their aim sometimes: chance a shot misses, plus extra when you're hard to hit
+  BOT_MISS: 0.25, BOT_MISS_MOVING: 0.15, BOT_MISS_EVADE: 0.25, BOT_MISS_FAR: 0.1, BOT_MISS_MAX: 0.7,
+  BOT_LOCK_BREAK: 0.5,        // chance a dash or jump shakes off a bot that is locking on
   WAVE_BREAK: 4, MAX_BOTS: 8,
 };
 // "solo" rules (aimbots, magazines, headshots) apply to Lone Wolf and Bot Rush
@@ -889,12 +892,27 @@ function slashFx(p, hit) {
   }
 }
 
-// Aimbot: always on target. Most shots land on the body, some go for the head.
+// chance an aimbot's shot goes wide: higher when the target is moving, dashing, jumping or far away
+function botMissChance(b, t) {
+  let c = SURV.BOT_MISS;
+  if (Math.hypot(t.vx || 0, t.vy || 0) > 120) c += SURV.BOT_MISS_MOVING;
+  if (t.dashT > 0 || t.z > 4) c += SURV.BOT_MISS_EVADE;
+  if (d2(b.x, b.y, t.x, t.y) > 600 * 600) c += SURV.BOT_MISS_FAR;
+  return Math.min(SURV.BOT_MISS_MAX, c);
+}
+
+// Aimbot: tracks you, but sometimes loses its aim and the shot goes wide.
+// Shots that land mostly hit the body; some go for the head.
 function botAimAngle(b) {
   const t = b.ai.target;
   if (!t) return b.angle;
   const base = Math.atan2(t.y - b.y, t.x - b.x);
   const dist = Math.max(40, Math.hypot(t.x - b.x, t.y - b.y));
+  if (Math.random() < botMissChance(b, t)) {
+    b.aimHead = false;
+    const off = (t.r + rand(8, 34)) * (Math.random() < 0.5 ? -1 : 1);
+    return base + Math.asin(clamp(off / dist, -1, 1));
+  }
   b.aimHead = Math.random() < SURV.BOT_HEAD_CHANCE;
   if (b.aimHead) return base;
   const off = rand(SURV.HEAD_R + 2, t.r - 2) * (Math.random() < 0.5 ? -1 : 1);
@@ -1106,7 +1124,12 @@ function aimbotUpdate(b, dt, mx, my, ml) {
   const sees = t && d2(b.x, b.y, t.x, t.y) < 1400 * 1400 && canSee(b, t);
   if (sees) {
     ai.target = t;
-    b.angle = Math.atan2(t.y - b.y, t.x - b.x); // perfect tracking
+    // tracks you with a slight wobble
+    b.angle = Math.atan2(t.y - b.y, t.x - b.x) + Math.sin(G.time * 3.1 + (+b.id || 0) * 1.7) * 0.03;
+    // a dash or jump can shake off a bot that is still locking on
+    const evading = t.dashT > 0 || t.z > 4;
+    if (evading && !ai.evadeSeen && ai.lock > 0 && ai.lock < SURV.BOT_LOCK && Math.random() < SURV.BOT_LOCK_BREAK) ai.lock = 0;
+    ai.evadeSeen = evading;
     if (b.reloadT > 0) ai.lock = 0;
     else {
       ai.lock = Math.min(SURV.BOT_LOCK, (ai.lock || 0) + dt);
