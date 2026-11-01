@@ -28,7 +28,7 @@ The first screen is the **login page**. Sign in with Google, or continue as a gu
 | Mode | What it is |
 | --- | --- |
 | **Arena Tag** (version 1) | Team Tag, Free-for-All or Zone Control against bots |
-| **Lone Wolf** (version 2) | Just you against waves of aimbots, with one life |
+| **Lone Wolf** (version 2) | Just you against waves of aimbots, with 3 lives |
 | **Bot Rush** | 30 seconds: tag as many aimbots as you can |
 | **Online** | Host a lobby or join a friend's by their player ID |
 
@@ -37,17 +37,31 @@ In Lone Wolf and Bot Rush:
 | | You | Aimbots |
 | --- | --- | --- |
 | Vest | 100 HP | 150 HP |
+| Lives | **3** | one each |
 | Magazine | 8 shots | 3 shots |
 | Reload | 2 s (`R`, or automatic when empty) | 4 s |
-| Aim | yours | sharp, but they lose their aim sometimes (see below) |
+| Aim | yours | depends on the aimbot level (see below) |
 
 - **Headshots:** a headshot does **50** damage and a body hit does **25**.
-- **Bot warning:** a bot shows a red lock-on line for 0.6 s before it fires.
-- **Aimbots miss sometimes:** about 1 in 4 shots goes wide. It's more likely when you're moving (+15%), dashing or jumping (+25%) or more than 15 m away (+10%), up to 70%.
-- **Shake them off:** dashing or jumping while a bot is locking on has a 50% chance to break its lock, so it has to start over.
-- **Bot Rush:** keeps 3 aimbots in the arena. If you're tagged you're back in 1.2 s, but the clock keeps running.
+- **3 lives:** the HUD shows your lives as hearts above your vest bar. In Lone Wolf you're back 2 s after losing a life, and the wave carries on. In Bot Rush you're back in 1.2 s, but the clock keeps running. Lose all 3 and the run ends.
+- **Bot warning:** a bot shows a red lock-on line before it fires.
+- **Aimbots miss sometimes:** a shot is more likely to go wide when you're moving, dashing or jumping, or far away.
+- **Shake them off:** dashing or jumping while a bot is still locking on can break its lock, so it has to start over.
+- **Bot Rush:** keeps 3 aimbots in the arena.
 
-These numbers live in `SURV` and `RUSH` at the top of `js/game.js`.
+### Aimbot levels
+
+Pick the level on the setup screen. New players start on **Noob**.
+
+| Level | Lock-on | Shots that miss (standing still → max) | Aimed at the head | Time between shots | Dash or jump breaks a lock |
+| --- | --- | --- | --- | --- | --- |
+| **Noob**: for beginners learning the game | 1.0 s | 45% → 85% | 5% | 0.7 s | 80% |
+| **Pro**: a fair fight | 0.6 s | 25% → 70% | 20% | 0.45 s | 50% |
+| **Elite**: for experts | 0.45 s | 12% → 45% | 30% | 0.38 s | 30% |
+
+All levels keep 150 HP, 3 shots and a 4 s reload. Noob bots also wobble more when aiming and rarely dodge.
+
+These numbers live in `SURV`, `AIMBOT_LEVELS` and `RUSH` at the top of `js/game.js`.
 
 ## Controls
 

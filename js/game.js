@@ -60,14 +60,22 @@ const SURV = {
   PLAYER_HP: 100, BOT_HP: 150,
   BODY_DMG: 25, HEAD_DMG: 50, HEAD_R: 7,        // head = the core of the operator (radius in px)
   PLAYER_MAG: 8, PLAYER_FIRE_INT: 0.16, PLAYER_RELOAD: 2,
-  BOT_MAG: 3, BOT_FIRE_INT: 0.45, BOT_RELOAD: 4,
-  BOT_LOCK: 0.6,              // aimbot needs a clear line on you this long before it opens fire
-  BOT_HEAD_CHANCE: 0.2,       // share of aimbot shots that go for the head
-  // aimbots lose their aim sometimes: chance a shot misses, plus extra when you're hard to hit
-  BOT_MISS: 0.25, BOT_MISS_MOVING: 0.15, BOT_MISS_EVADE: 0.25, BOT_MISS_FAR: 0.1, BOT_MISS_MAX: 0.7,
-  BOT_LOCK_BREAK: 0.5,        // chance a dash or jump shakes off a bot that is locking on
+  BOT_MAG: 3, BOT_RELOAD: 4,
+  LIVES: 3,                   // you get 3 lives in Lone Wolf and Bot Rush
+  RESPAWN: 2,                 // Lone Wolf: seconds until you're back after losing a life
   WAVE_BREAK: 4, MAX_BOTS: 8,
 };
+/* Aimbot levels (Lone Wolf and Bot Rush). NOOB is for learning the game, PRO is a fair fight, ELITE is for experts.
+   lock: seconds a bot needs a clear line on you before it fires · fireInt: seconds between its shots
+   head: share of shots aimed at the head · miss: chance a shot goes wide, plus extra when you're
+   moving / dashing or jumping / far away, capped at missMax · lockBreak: chance a dash or jump shakes off
+   a bot that is locking on · dodge: how often a bot dodges when hit · wobble: how much its aim drifts (radians) */
+const AIMBOT_LEVELS = {
+  noob:  { name: 'NOOB',  lock: 1.0,  fireInt: 0.7,  head: 0.05, miss: 0.45, missMoving: 0.15, missEvade: 0.25, missFar: 0.1,  missMax: 0.85, lockBreak: 0.8, dodge: 0.1,  wobble: 0.07 },
+  pro:   { name: 'PRO',   lock: 0.6,  fireInt: 0.45, head: 0.2,  miss: 0.25, missMoving: 0.15, missEvade: 0.25, missFar: 0.1,  missMax: 0.7,  lockBreak: 0.5, dodge: 0.35, wobble: 0.03 },
+  elite: { name: 'ELITE', lock: 0.45, fireInt: 0.38, head: 0.3,  miss: 0.12, missMoving: 0.1,  missEvade: 0.15, missFar: 0.05, missMax: 0.45, lockBreak: 0.3, dodge: 0.5,  wobble: 0.015 },
+};
+const aimLevel = () => AIMBOT_LEVELS[G.cfg && G.cfg.aimLevel] || AIMBOT_LEVELS.pro;
 // "solo" rules (aimbots, magazines, headshots) apply to Lone Wolf and Bot Rush
 const isSurvival = () => !!G.cfg && (G.cfg.mode === 'survival' || G.cfg.mode === 'rush');
 const isWaves = () => !!G.cfg && G.cfg.mode === 'survival';
@@ -301,6 +309,7 @@ function startSurvival(cfg) {
   G.wave = 0; G.waveBreak = 1.5; G.botsLeft = 0; G.bestWave = 0;
   G.rushPending = [];
   if (cfg.mode === 'rush') { G.timeLeft = RUSH.TIME; G.waveBreak = 0; }
+  G.lives = SURV.LIVES; G.outOfLives = false;
   const h = makePlayer(cfg.callsign, 0, TEAM_COLORS[0], false);
   h.weapon = cfg.weapon || 'pistol';
   h.maxHp = SURV.PLAYER_HP; h.mag = SURV.PLAYER_MAG;
@@ -349,10 +358,14 @@ function updateRush(dt) {
   G.rushPending.sort((a, b) => a - b);
   while (G.rushPending.length && G.rushPending[0] <= G.time + 1e-6) { G.rushPending.shift(); spawnAimbot(pick(BOT_NAMES)); }
   G.botsLeft = G.players.filter(p => p.isBot && p.alive).length;
-  if (!h.alive) {
-    h.respawnT -= dt;
-    if (h.respawnT <= 0) spawnPlayer(h, false);
-  }
+  respawnSolo(dt);
+}
+// Lone Wolf / Bot Rush: you're back after a short wait while you still have lives
+function respawnSolo(dt) {
+  const h = G.human;
+  if (h.alive || G.lives <= 0) return;
+  h.respawnT -= dt;
+  if (h.respawnT <= 0) { spawnPlayer(h, false); G.emit('respawn', G.lives); }
 }
 
 function startWave() {
@@ -366,6 +379,7 @@ function startWave() {
 }
 function updateSurvival(dt) {
   if (G.state !== 'playing') return;
+  respawnSolo(dt);
   if (G.waveBreak > 0) {
     G.waveBreak -= dt;
     if (G.waveBreak <= 0) startWave();
@@ -661,13 +675,17 @@ function tagOut(v, by, info) {
   }
   v.diedAt = G.time;
   if (isSurvival()) {
-    v.respawnT = isRush() && v === G.human ? RUSH.PLAYER_RESPAWN : Infinity;
+    v.respawnT = Infinity;
+    if (v === G.human) {
+      G.lives = Math.max(0, G.lives - 1);
+      if (G.lives > 0) v.respawnT = isRush() ? RUSH.PLAYER_RESPAWN : SURV.RESPAWN;
+    }
     if (info.head) tags.unshift('HEADSHOT');
   }
   if (info.fell && !by) tags.push('FELL');
   netEvent({ k: 'tag', v: v.id, by: by ? by.id : -1, info: { charged: !!info.charged, bounces: info.bounces || 0, head: !!info.head, fell: !!info.fell, knife: !!info.knife }, tags, bs: by ? by.streak : 0, bm: by ? by.multiCount : 0, rt: v.respawnT });
   G.emit('tag', { victim: v, by, info, tags });
-  if (isWaves() && v === G.human) endMatch();
+  if (isSurvival() && v === G.human && G.lives <= 0) { G.outOfLives = true; endMatch(); }
   checkWin();
 }
 
@@ -796,7 +814,7 @@ function updatePit(p, dt) {
 function gunStats(p) {
   if (isSurvival()) {
     // Lone Wolf / Bot Rush: you reload in 2 s, aimbots in 4 s
-    return p.isBot ? { mag: SURV.BOT_MAG, reload: SURV.BOT_RELOAD, interval: SURV.BOT_FIRE_INT }
+    return p.isBot ? { mag: SURV.BOT_MAG, reload: SURV.BOT_RELOAD, interval: aimLevel().fireInt }
       : { mag: SURV.PLAYER_MAG, reload: SURV.PLAYER_RELOAD, interval: SURV.PLAYER_FIRE_INT };
   }
   return WEAPONS[p.weapon] || WEAPONS.rifle;
@@ -894,11 +912,12 @@ function slashFx(p, hit) {
 
 // chance an aimbot's shot goes wide: higher when the target is moving, dashing, jumping or far away
 function botMissChance(b, t) {
-  let c = SURV.BOT_MISS;
-  if (Math.hypot(t.vx || 0, t.vy || 0) > 120) c += SURV.BOT_MISS_MOVING;
-  if (t.dashT > 0 || t.z > 4) c += SURV.BOT_MISS_EVADE;
-  if (d2(b.x, b.y, t.x, t.y) > 600 * 600) c += SURV.BOT_MISS_FAR;
-  return Math.min(SURV.BOT_MISS_MAX, c);
+  const L = aimLevel();
+  let c = L.miss;
+  if (Math.hypot(t.vx || 0, t.vy || 0) > 120) c += L.missMoving;
+  if (t.dashT > 0 || t.z > 4) c += L.missEvade;
+  if (d2(b.x, b.y, t.x, t.y) > 600 * 600) c += L.missFar;
+  return Math.min(L.missMax, c);
 }
 
 // Aimbot: tracks you, but sometimes loses its aim and the shot goes wide.
@@ -913,7 +932,7 @@ function botAimAngle(b) {
     const off = (t.r + rand(8, 34)) * (Math.random() < 0.5 ? -1 : 1);
     return base + Math.asin(clamp(off / dist, -1, 1));
   }
-  b.aimHead = Math.random() < SURV.BOT_HEAD_CHANCE;
+  b.aimHead = Math.random() < aimLevel().head;
   if (b.aimHead) return base;
   const off = rand(SURV.HEAD_R + 2, t.r - 2) * (Math.random() < 0.5 ? -1 : 1);
   return base + Math.asin(clamp(off / dist, -1, 1));
@@ -1118,24 +1137,24 @@ function botUpdate(b, dt) {
 }
 
 function aimbotUpdate(b, dt, mx, my, ml) {
-  const ai = b.ai;
+  const ai = b.ai, L = aimLevel();
   b.wantFire = false; b.wantCharge = false;
   const t = G.human && G.human.alive ? G.human : null;
   const sees = t && d2(b.x, b.y, t.x, t.y) < 1400 * 1400 && canSee(b, t);
   if (sees) {
     ai.target = t;
     // tracks you with a slight wobble
-    b.angle = Math.atan2(t.y - b.y, t.x - b.x) + Math.sin(G.time * 3.1 + (+b.id || 0) * 1.7) * 0.03;
+    b.angle = Math.atan2(t.y - b.y, t.x - b.x) + Math.sin(G.time * 3.1 + (+b.id || 0) * 1.7) * L.wobble;
     // a dash or jump can shake off a bot that is still locking on
     const evading = t.dashT > 0 || t.z > 4;
-    if (evading && !ai.evadeSeen && ai.lock > 0 && ai.lock < SURV.BOT_LOCK && Math.random() < SURV.BOT_LOCK_BREAK) ai.lock = 0;
+    if (evading && !ai.evadeSeen && ai.lock > 0 && ai.lock < L.lock && Math.random() < L.lockBreak) ai.lock = 0;
     ai.evadeSeen = evading;
     if (b.reloadT > 0) ai.lock = 0;
     else {
-      ai.lock = Math.min(SURV.BOT_LOCK, (ai.lock || 0) + dt);
-      if (ai.lock >= SURV.BOT_LOCK) b.wantFire = true;
+      ai.lock = Math.min(L.lock, (ai.lock || 0) + dt);
+      if (ai.lock >= L.lock) b.wantFire = true;
     }
-    if (G.time - b.lastHurt < 0.05 && Math.random() < 0.35) {
+    if (G.time - b.lastHurt < 0.05 && Math.random() < L.dodge) {
       if (Math.random() < 0.4 && b.z <= 0) b.wantJump = true;
       else if (b.dashCd <= 0) { b.input.x = -Math.sin(b.angle) * ai.strafe; b.input.y = Math.cos(b.angle) * ai.strafe; b.wantDash = true; }
     }
@@ -1434,7 +1453,7 @@ function drawAimbotSights() {
   ctx.lineCap = 'round';
   for (const b of G.players) {
     if (!b.isBot || !b.alive || !b.ai.lock || b.reloadT > 0) continue;
-    const f = b.ai.lock / SURV.BOT_LOCK;
+    const f = b.ai.lock / aimLevel().lock;
     const firing = f >= 1;
     ctx.globalAlpha = firing ? 0.9 : 0.15 + f * 0.55;
     ctx.strokeStyle = firing ? '#ffffff' : '#ff2d6f';

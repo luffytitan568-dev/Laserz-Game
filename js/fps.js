@@ -841,7 +841,7 @@ const FPS = (() => {
       if (!m) { m = new THREE.Mesh(beamGeo, addMat(0xff2d6f, 0.5)); world.add(m); lockLines.set(b, m); }
       m.visible = on;
       if (!on) continue;
-      const f = Math.min(1, b.ai.lock / SURV.BOT_LOCK);
+      const f = Math.min(1, b.ai.lock / aimLevel().lock);
       tmp.set(b.x + Math.cos(b.angle) * (b.r + 18), V3.GUN_Z + b.z, b.y + Math.sin(b.angle) * (b.r + 18));
       // stop short of you so the line reads as "coming at you" instead of cutting through the view
       const dd = Math.max(1, Math.hypot(b.x - h.x, b.y - h.y)), stop = Math.min(90, dd * 0.5);
@@ -971,7 +971,7 @@ const FPS = (() => {
       for (const b of G.players) {
         if (!b.isBot || !b.alive || !(b.ai.lock > 0) || b.reloadT > 0 || b.ai.target !== h) continue;
         locked++;
-        const f = Math.min(1, b.ai.lock / SURV.BOT_LOCK);
+        const f = Math.min(1, b.ai.lock / aimLevel().lock);
         if (f >= 1) firing = true;
         const rel = Math.atan2(b.y - h.y, b.x - h.x) - h.angle - Math.PI / 2;
         ctx.save(); ctx.translate(VW / 2, VH / 2); ctx.rotate(rel);

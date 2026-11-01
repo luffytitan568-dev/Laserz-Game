@@ -8,7 +8,7 @@ const store = {
   set(k, v) { try { localStorage.setItem('laserz.' + k, JSON.stringify(v)); } catch (e) { /* storage unavailable */ } },
 };
 
-const setup = Object.assign({ version: 1, view: 'top', weapon: 'rifle', callsign: 'OPERATOR', mode: 'tdm', map: 'foundry', diff: 'veteran', players: 8, minutes: 5 }, store.get('setup', {}));
+const setup = Object.assign({ version: 1, view: 'top', weapon: 'rifle', callsign: 'OPERATOR', mode: 'tdm', map: 'foundry', diff: 'veteran', aimLevel: 'noob', players: 8, minutes: 5 }, store.get('setup', {}));
 const settings = Object.assign({ binds: {}, master: 80, sfx: 80, music: 45, sens: 40, headGlow: true, shake: true, voice: true, bloom: true, fps: false }, store.get('settings', {}));
 /* ---------------------------- key binds ---------------------------- */
 const BIND_DEFAULTS = { jump: 'KeyZ', dash: 'KeyX', charge: 'KeyC', reload: 'KeyR', gun: 'Digit1', knife: 'Digit3', map: 'KeyM' };
@@ -88,6 +88,7 @@ function initMenu() {
   }));
   requestAnimationFrame(() => document.querySelectorAll('#weapon-cards .card').forEach(c => drawGunPreview(c.querySelector('canvas'), c.dataset.weapon)));
   segment('diff-seg', 'diff', v => v);
+  segment('aim-seg', 'aimLevel', v => v);
   segment('time-seg', 'minutes', v => +v);
 
   const bots = $('bots');
@@ -111,6 +112,11 @@ function drawGunPreview(canvas, weapon) {
   drawGun2D({ weapon, color: '#27e8ff', charging: false }, 0, c);
 }
 
+const AIM_DESC = {
+  noob: '<b>For beginners.</b> Bots take 1 s to lock on, miss about half their shots, fire slowly and almost never go for the head. Start here to learn the game.',
+  pro: '<b>A fair fight.</b> Bots lock on in 0.6 s and miss about 1 in 4 shots, more when you keep moving.',
+  elite: '<b>For experts.</b> Bots lock on in 0.45 s, rarely miss, fire faster and go for the head more often.',
+};
 function segment(id, key, conv) {
   document.querySelectorAll(`#${id} button`).forEach(b => b.addEventListener('click', () => {
     setup[key] = conv(b.dataset.v); saveSetup(); refreshMenu(); Sound.sfx.uiSelect();
@@ -123,6 +129,12 @@ function refreshMenu() {
   document.querySelectorAll('#map-cards .card').forEach(c => c.classList.toggle('active', c.dataset.map === setup.map));
   document.querySelectorAll('#diff-seg button').forEach(b => b.classList.toggle('active', b.dataset.v === setup.diff));
   document.querySelectorAll('#time-seg button').forEach(b => b.classList.toggle('active', +b.dataset.v === setup.minutes));
+  if (!AIMBOT_LEVELS[setup.aimLevel]) setup.aimLevel = 'noob';
+  const L = AIMBOT_LEVELS[setup.aimLevel];
+  document.querySelectorAll('#aim-seg button').forEach(b => b.classList.toggle('active', b.dataset.v === setup.aimLevel));
+  $('aim-desc').innerHTML = AIM_DESC[setup.aimLevel];
+  document.querySelectorAll('.aim-name').forEach(e => { e.textContent = L.name; });
+  document.querySelectorAll('.aim-lock').forEach(e => { e.textContent = L.lock + ' s'; });
   document.querySelectorAll('#weapon-cards .card').forEach(c => c.classList.toggle('active', c.dataset.weapon === setup.weapon));
   $('bots-val').textContent = setup.players;
   // version 1 = Arena Tag, 2 = Lone Wolf, 3 = Bot Rush
@@ -201,7 +213,7 @@ function deploy() {
   if (!FPS.ready) { show3DError(); return; }
   G.view = 'fps';
   lockPointer();
-  G.startMatch({ mode, map: setup.map, diff: setup.diff, players: setup.players, minutes: setup.minutes, callsign: setup.callsign, weapon: setup.weapon }, false);
+  G.startMatch({ mode, map: setup.map, diff: setup.diff, aimLevel: setup.aimLevel, players: setup.players, minutes: setup.minutes, callsign: setup.callsign, weapon: setup.weapon }, false);
   Sound.playMusic('battle');
   hudInit();
 }
@@ -766,6 +778,8 @@ function updateHud() {
   setText('st-acc', (h.shots ? Math.round(h.hitsLanded / h.shots * 100) : 0) + '%');
 
   // vitals
+  $('lives').classList.toggle('hidden', !surv);
+  if (surv) $('lives').querySelectorAll('i').forEach((e, i) => e.classList.toggle('lost', i >= G.lives));
   const hp = Math.max(0, Math.ceil(h.hp));
   setText('v-hp', hp + (h.overshield > 0 ? '+' + Math.ceil(h.overshield) : ''));
   setStyle('hp-fill', 'width', (hp / h.maxHp * 100) + '%');
@@ -840,7 +854,8 @@ function updateDeathScreen(h) {
     setText('ds-killer', k ? k.name : 'THE ARENA');
     setStyle('ds-killer', 'color', k ? k.color : '#fff');
     setText('ds-time', Math.max(0, h.respawnT).toFixed(1));
-    setStyle('ds-bar', 'width', ((1 - h.respawnT / (isRush() ? RUSH.PLAYER_RESPAWN : CFG.RESPAWN)) * 100) + '%');
+    const full = isRush() ? RUSH.PLAYER_RESPAWN : G.cfg.mode === 'survival' ? SURV.RESPAWN : CFG.RESPAWN;
+    setStyle('ds-bar', 'width', ((1 - h.respawnT / full) * 100) + '%');
   } else ds.classList.add('hidden');
 }
 
@@ -889,7 +904,10 @@ G.on('tag', ev => {
     else announce('TAGGED', ev.victim.name, ev.victim.color, 1);
   } else if (ev.victim === h) {
     Sound.chargeStop();
-    if (ev.info && ev.info.fell) announce('YOU FELL', ev.by ? `${ev.by.name} PUSHED YOU IN` : 'WATCH THE CRATERS', '#ff2d6f', 2);
+    const solo = G.cfg.mode === 'survival' || G.cfg.mode === 'rush';
+    if (solo && G.lives > 0) announce('LIFE LOST', `${G.lives} ${G.lives === 1 ? 'LIFE' : 'LIVES'} LEFT`, '#ff2d6f', 4, G.lives === 1 ? 'last life' : 'life lost');
+    else if (solo) announce('OUT OF LIVES', 'GAME OVER', '#ff2d6f', 4);
+    else if (ev.info && ev.info.fell) announce('YOU FELL', ev.by ? `${ev.by.name} PUSHED YOU IN` : 'WATCH THE CRATERS', '#ff2d6f', 2);
   } else if (ev.tags.includes('FIRST TAG')) {
     announce('FIRST TAG', `${ev.by ? ev.by.name : ''} DRAWS FIRST BLOOD`, ev.by ? ev.by.color : '#fff', 1);
   }
@@ -972,6 +990,7 @@ function recordMatch(result) {
     ts: Date.now(), mode: G.cfg.mode, online: !!G.net, map: G.cfg.map, view: G.view, result,
     tags: h.tags, deaths: h.deaths, assists: h.assists, shots: h.shots, hits: h.hitsLanded, headshots: h.headshots,
     streak: h.bestStreak, wave: G.wave || 0, score: me ? me.score : 0, secs: Math.round(G.matchTime),
+    level: G.cfg.mode === 'survival' || G.cfg.mode === 'rush' ? G.cfg.aimLevel || 'pro' : undefined,
   });
 }
 G.on('over', result => {
@@ -1028,9 +1047,9 @@ function survivalResults(h) {
   const score = G.standings().find(e => e.p === h).score;
   const newBest = score > 0 && (wave > career.bestWave || (wave === career.bestWave && score > career.bestScore));
   const banner = $('res-banner');
-  banner.textContent = 'ELIMINATED';
+  banner.textContent = 'OUT OF LIVES';
   banner.className = 'res-banner lose';
-  $('res-sub').textContent = `LONE WOLF · ${G.map.name} · SURVIVED ${fmtTime(G.matchTime)}${newBest ? ' · NEW PERSONAL BEST' : ''}`;
+  $('res-sub').textContent = `LONE WOLF · ${G.map.name} · ${aimLevel().name} AIMBOTS · SURVIVED ${fmtTime(G.matchTime)}${newBest ? ' · NEW PERSONAL BEST' : ''}`;
   $('res-score').innerHTML = `<span class="r">WAVE ${wave}</span>`;
   const acc = h.shots ? Math.round(h.hitsLanded / h.shots * 100) : 0;
   const hsRate = h.hitsLanded ? Math.round(h.headshots / h.hitsLanded * 100) : 0;
@@ -1054,9 +1073,9 @@ function rushResults(h) {
   const tags = h.tags;
   const newBest = tags > (career.bestRush || 0);
   const banner = $('res-banner');
-  banner.textContent = "TIME'S UP";
+  banner.textContent = G.outOfLives ? 'OUT OF LIVES' : "TIME'S UP";
   banner.className = 'res-banner ' + (newBest ? 'win' : 'draw');
-  $('res-sub').textContent = `BOT RUSH · ${G.map.name} · 30 SECONDS${newBest ? ' · NEW PERSONAL BEST' : ''}`;
+  $('res-sub').textContent = `BOT RUSH · ${G.map.name} · ${aimLevel().name} AIMBOTS · ${G.outOfLives ? 'LASTED ' + fmtTime(G.matchTime) : '30 SECONDS'}${newBest ? ' · NEW PERSONAL BEST' : ''}`;
   $('res-score').innerHTML = `<span class="b">${tags}</span><span class="dash">TAGS</span>`;
   const acc = h.shots ? Math.round(h.hitsLanded / h.shots * 100) : 0;
   const hsRate = h.hitsLanded ? Math.round(h.headshots / h.hitsLanded * 100) : 0;

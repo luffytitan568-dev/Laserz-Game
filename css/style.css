@@ -739,3 +739,12 @@ table.hist td, table.hist th { white-space: nowrap; }
 .gl-error { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 60; width: min(440px, calc(100vw - 32px)); display: flex; flex-direction: column; gap: 10px; padding: 20px 22px; background: var(--panel-solid); border: 1px solid var(--pink); clip-path: var(--clip); font-weight: 500; line-height: 1.45; }
 .gl-error b { font-family: var(--display); letter-spacing: 3px; color: var(--pink); }
 .gl-error .btn { align-self: flex-end; }
+
+/* aimbot level picker + lives (Lone Wolf / Bot Rush) */
+.aim-desc { font-size: 13px; line-height: 1.45; color: #c8d4ee; font-weight: 500; margin: 8px 0 4px; min-height: 2.9em; }
+.aim-desc b { color: var(--amber); }
+.lives { display: flex; align-items: center; gap: 6px; margin: 2px 0 6px; font-size: 10px; letter-spacing: 2.5px; color: var(--muted); }
+.lives.hidden { display: none; }
+.lives span { margin-right: 4px; }
+.lives i { width: 16px; height: 14px; background: var(--pink); clip-path: path('M8 14 L1.2 7 A3.9 3.9 0 0 1 8 2.2 A3.9 3.9 0 0 1 14.8 7 Z'); filter: drop-shadow(0 0 4px var(--pink)); transition: opacity .3s, background .3s; }
+.lives i.lost { background: rgba(255,255,255,0.14); filter: none; }

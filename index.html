@@ -54,6 +54,7 @@
       <div id="powerups"></div>
       <div class="vitals">
         <div class="v-head"><span id="v-name">OPERATOR</span><span id="v-hp">100</span></div>
+        <div class="lives hidden" id="lives"><span>LIVES</span><i></i><i></i><i></i></div>
         <div class="hp-bar">
           <div id="hp-fill"></div>
           <div id="os-fill"></div>
@@ -302,6 +303,7 @@
               <div class="v2-row"><span>MAGAZINE</span><b>8 SHOTS</b></div>
               <div class="v2-row"><span>RELOAD</span><b>2.0 s</b></div>
               <div class="v2-row"><span>AIM</span><b>YOURS</b></div>
+              <div class="v2-row"><span>LIVES</span><b>3</b></div>
             </div>
             <div class="v2-mid">VS</div>
             <div class="v2-side bot">
@@ -309,14 +311,14 @@
               <div class="v2-row"><span>VEST</span><b>150 HP</b></div>
               <div class="v2-row"><span>MAGAZINE</span><b>3 SHOTS</b></div>
               <div class="v2-row"><span>RELOAD</span><b>4.0 s</b></div>
-              <div class="v2-row"><span>AIM</span><b>SHARP · SLIPS</b></div>
+              <div class="v2-row"><span>LEVEL</span><b class="aim-name">PRO</b></div>
             </div>
           </div>
           <div class="v2-dmg">
             <div><i class="core"></i><b>HEADSHOT · 50</b><span>Hit the glowing core</span></div>
             <div><i class="ring"></i><b>BODY · 25</b><span>Anywhere else</span></div>
           </div>
-          <p class="v2-note">Bots have sharp aim but sometimes lose it, more often when you keep moving, dash or jump. A <b>red sight line</b> shows a bot locking on, and it fires 0.6 s later. Get behind cover, wait for the orange <b>RELOADING</b> ring, then push. A dash or jump can shake off a bot that is still locking on. Each wave adds another bot, and you have one life.</p>
+          <p class="v2-note">Bots sometimes lose their aim, more often when you keep moving, dash or jump. A <b>red sight line</b> shows a bot locking on, and it fires <b class="aim-lock">0.6 s</b> later. Get behind cover, wait for the orange <b>RELOADING</b> ring, then push. A dash or jump can shake off a bot that is still locking on. Each wave adds another bot. You have <b>3 lives</b>: lose them all and the run is over.</p>
           <div class="v2-best">PERSONAL BEST <b id="v2-best">—</b></div>
         </div>
 
@@ -327,7 +329,7 @@
             <div><i class="core"></i><b>HEADSHOT · 50</b><span>Aimbots have 150 HP</span></div>
             <div><i class="ring"></i><b>BODY · 25</b><span>3 aimbots in the arena at once</span></div>
           </div>
-          <p class="v2-note">Aimbots have sharp aim but sometimes miss, and they <b>lock on for 0.6 s</b> before firing and take <b>4 s</b> to reload. If you're tagged you're back in 1.2 s, but the clock keeps running.</p>
+          <p class="v2-note">Aimbots sometimes miss, and they <b>lock on for <span class="aim-lock">0.6 s</span></b> before firing and take <b>4 s</b> to reload. You have <b>3 lives</b>. If you're tagged you're back in 1.2 s, but the clock keeps running. Lose all 3 and the rush ends early.</p>
           <div class="v2-best">PERSONAL BEST <b id="rush-best">—</b></div>
         </div>
 
@@ -354,6 +356,16 @@
         <div class="cards weapons" id="weapon-cards">
           <button class="card" data-weapon="rifle"><canvas></canvas><b>VK-47 RIFLE</b><small>Wooden stock, banana mag. A classic.</small></button>
           <button class="card" data-weapon="pistol"><canvas></canvas><b>P9 PISTOL</b><small>Compact sidearm. Quick in the hand.</small></button>
+        </div>
+
+        <div class="v2-only aim-level">
+          <div class="group-label">AIMBOT LEVEL</div>
+          <div class="seg" id="aim-seg">
+            <button data-v="noob">NOOB</button>
+            <button data-v="pro">PRO</button>
+            <button data-v="elite">ELITE</button>
+          </div>
+          <p class="aim-desc" id="aim-desc"></p>
         </div>
 
         <div class="row2 v1-only">
@@ -474,6 +486,7 @@
           <p>Guns have magazines: the <b>VK-47</b> holds 24 shots (2 s reload) and the <b>P9</b> holds 15 (1.2 s reload). The <b>knife</b> never runs out: one slash every 0.5 s for 50 damage, it makes you move faster, and it's silent on radar.</p>
           <h4>LONE WOLF (VERSION 2)</h4>
           <p>It's just you (100 HP) against waves of aimbots (150 HP each). Hitting the glowing <b class="c-amber">core</b> is a headshot for 50 damage. A body hit does 25. You carry 8 shots and reload in 2 s. Bots carry 3 shots and reload in 4 s.</p>
+          <p>You have <b class="c-amber">3 lives</b> in Lone Wolf and Bot Rush. Pick the <b>aimbot level</b> on the setup screen: <b>NOOB</b> bots are slow to lock on and miss a lot, so start there to learn the game. <b>PRO</b> is a fair fight, and <b>ELITE</b> is for experts.</p>
         </div>
         <div>
           <h4>POWER-UPS</h4>
