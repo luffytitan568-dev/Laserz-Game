@@ -97,7 +97,11 @@ Hold the super charge key (**C**) and your laser charges up for about 0.85 s. Yo
 | Arena Tag / Online | 25 | **51 → 100**: a full charge tags out a full-health player in one hit |
 | Lone Wolf / Bot Rush | 25 body, 50 head | **38 → 75** to the body, **75 → 150** to the head: a full-charge headshot takes out a 150 HP aimbot in one go |
 
-It also bounces off mirror walls and pushes you back a little. After firing it needs **4 seconds** to recharge, shown on the ability box.
+- **Bounces:** it bounces off **every wall**, not only mirrors (up to 4 times), so you can bank it around corners.
+- **Splash:** enemies within about 2.75 m (110 px) of someone it hits take **splash damage**. That's half the hit's damage right next to them, down to a quarter at the edge. Splash **can't tag anyone out**: it always leaves them on at least 1 HP. Only a direct hit finishes someone.
+- **Kick:** it pushes you back a little.
+
+After firing it needs **4 seconds** to recharge, shown on the ability box.
 
 ## Arenas
 
@@ -141,7 +145,7 @@ You carry a **gun** (`1`) and a **knife** (`3`, or `2`). The ammo panel at the b
 - **Lone Wolf / Bot Rush:** your gun holds 8 shots and reloads in 2 s; aimbots hold 3 and reload in 4 s.
 - **Reloading:** guns reload automatically when empty, or press `R`. Your gun keeps reloading while you hold the knife.
 - **Knife:** a short-range slash in front of you. You move 15% faster with it out, and it doesn't show you on the enemy radar.
-- **Rapid power-up:** refills your magazine and gives infinite ammo for 8 s.
+- **Crystals (power-ups):** picking up any crystal restores your vest to full, fills your magazine and makes super charge ready to fire, on top of its own effect. Rapid also gives infinite ammo for 8 s.
 
 Pick your gun on the setup screen or in the online lobby. Both guns and the knife are drawn cel-shaded with black outlines and a neon strip in your team colour. Bots carry a mix of rifles and pistols.
 
@@ -193,7 +197,7 @@ Your player ID comes from your Google account, so it's the same on every device 
 
 - **3 arenas** with **mirror walls** that reflect lasers, so you can bank shots around corners.
 - **Magazines, a knife, super charge, dash and a big jump**, all on rebindable keys.
-- **Power-ups:** Rapid Fire, Overshield, Ricochet and Haste.
+- **Power-ups:** Rapid Fire, Overshield, Ricochet and Haste crystals. Every crystal also restores your vest and ammo and readies super charge.
 - **Bots** find their way around walls, strafe, dodge (with dashes and jumps), grab power-ups and fight over the zone. There are 4 skill levels.
 - **Announcer and HUD:** multi-tags, streaks, Bank Shot, Revenge and more; heat, ammo and ability gauges; kill feed; radar; hit markers.
 - **Sound:** all effects and the music are synthesized live with WebAudio.

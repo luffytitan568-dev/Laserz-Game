@@ -18,6 +18,7 @@ const CFG = {
   FIRE_INT: 0.17, RAPID_INT: 0.085, DMG: 25,
   HEAT_SHOT: 13, HEAT_COOL: 50, OVERHEAT_COOL: 62, HEAT_DELAY: 0.28,
   CHARGE_TIME: 0.85, CHARGE_HEAT: 32, SUPER_CD: 4,   // super charge: hold to charge, 4 s cooldown after firing
+  SPLASH_R: 110, SPLASH_DMG: 0.5,                     // super charge splash: radius (px) and share of the hit's damage (half at the centre, a quarter at the edge)
   RESPAWN: 3, SPAWN_PROT: 1.6, REGEN_DELAY: 3.5, REGEN_RATE: 32,
   BEAM_LEN: 1700, PAD_RESPAWN: 14, OVERSHIELD: 50,
   POWER_DUR: { rapid: 8, rico: 10, haste: 8 },
@@ -561,7 +562,8 @@ function beamVert(p) {
 function fireBeam(p, charged, chargeAmt, angOverride) {
   const ang = angOverride == null ? p.angle : angOverride;
   const vert = beamVert(p);
-  const res = traceBeam(p, p.x, p.y, ang, charged, p.power.rico > 0, vert);
+  // super charge bounces off every wall (like the Ricochet power-up), not only mirrors
+  const res = traceBeam(p, p.x, p.y, ang, charged, p.power.rico > 0 || charged, vert);
   const muzzle = p.r + 12;
   const s0 = res.segs[0];
   const l0 = Math.hypot(s0[2] - s0[0], s0[3] - s0[1]);
@@ -587,6 +589,21 @@ function fireBeam(p, charged, chargeAmt, angOverride) {
     const dmg = head ? base * 2 : base;
     damage(h.p, dmg, p, { charged, bounces: h.bounces, fromX: p.x, fromY: p.y, head });
   }
+  // super charge splash: enemies standing close to someone it hits take some damage too, but splash never tags anyone out
+  if (charged) {
+    const direct = new Set(res.hits.map(h => h.p));
+    const base = surv ? 25 + 50 * chargeAmt : 35 + 65 * chargeAmt;
+    for (const h of res.hits) {
+      for (const o of G.players) {
+        if (direct.has(o) || !o.alive || !isEnemy(p, o)) continue;
+        const d = Math.hypot(o.x - h.x, o.y - h.y);
+        if (d > CFG.SPLASH_R || Math.abs((o.z || 0) - (h.p.z || 0)) > 70) continue;
+        direct.add(o);   // one splash per shot
+        const amt = base * CFG.SPLASH_DMG * (1 - 0.5 * d / CFG.SPLASH_R);
+        damage(o, amt, p, { charged: true, splash: true, fromX: h.x, fromY: h.y });
+      }
+    }
+  }
 }
 
 // Visuals and sound for a shot. Online guests replay this from the host's events.
@@ -609,6 +626,7 @@ function beamFx(p, res, charged, chargeAmt) {
     sparks(h.x, h.y, head ? '#ffe93d' : h.p.color, charged || head ? 18 : 9, 260, 0.4, h.z);
     sparks(h.x, h.y, '#ffffff', 4, 180, 0.2, h.z);
     if (head) ring(h.x, h.y, '#ffe93d', 26, 0.25, 2, h.z);
+    if (charged) { ring(h.x, h.y, color, CFG.SPLASH_R, 0.35, 3, h.z); glowPuff(h.x, h.y, color, 50, 0.2, h.z); }
   }
 }
 
@@ -620,6 +638,12 @@ function damage(v, amount, by, info) {
   if (!v.alive || v.spawnProt > 0) return;
   let dmg = amount;
   if (v.overshield > 0) { const a = Math.min(v.overshield, dmg); v.overshield -= a; dmg -= a; }
+  // splash damage can't finish anyone: it leaves at least 1 HP
+  if (info.splash) {
+    const room = Math.max(0, v.hp - 1);
+    if (dmg > room) { amount -= dmg - room; dmg = room; }
+    if (amount <= 0) return;
+  }
   v.hp -= dmg;
   v.lastHurt = G.time; v.hurtFlash = 1;
   v.damagers.set(by, G.time);
@@ -951,7 +975,8 @@ function grabPower(p, pad) {
   const t = pad.type;
   if (t === 'shield') p.overshield = CFG.OVERSHIELD;
   else p.power[t] = CFG.POWER_DUR[t];
-  if (t === 'rapid') { p.ammo = p.mag; p.reloadT = 0; }
+  // every crystal also restores your vest, fills your magazine and makes super charge ready to fire
+  p.hp = p.maxHp; p.ammo = p.mag; p.reloadT = 0; p.superCd = 0;
   powerFx(p, pad, t);
   netEvent({ k: 'power', p: p.id, t, i: G.pads.indexOf(pad) });
   pad.type = pick(Object.keys(POWERS));

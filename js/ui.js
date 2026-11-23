@@ -939,7 +939,7 @@ G.on('waveClear', w => {
   Sound.sfx.streak();
 });
 G.on('perf', what => { if (what === 'bloom-off') toast('GLOW TURNED OFF FOR SMOOTHER PLAY · SETTINGS TO TURN IT BACK ON'); });
-G.on('power', t => { announce(POWERS[t].label, 'POWER-UP ACQUIRED', POWERS[t].color, 1); });
+G.on('power', t => { announce(POWERS[t].label, 'VEST · AMMO · SUPER CHARGE RESTORED', POWERS[t].color, 1); });
 G.on('hurt', () => {
   const d = $('fx-damage');
   d.style.transition = 'none'; d.style.opacity = '0.55';
