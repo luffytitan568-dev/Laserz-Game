@@ -152,6 +152,10 @@ LASERZ is played in first person only. The menus show a 3D chase camera followin
 - **Shots travel in 3D.** A headshot means hitting the glowing head; aim too high and you miss, too low and you hit the floor. Jumping lifts your whole hitbox.
 - **Lock-on warnings:** in Lone Wolf and Bot Rush, red arcs around the crosshair point to bots locking onto you.
 
+- **Raw mouse input:** while the mouse is captured, turning uses raw mouse movement (no OS acceleration) where the browser supports it, so the view moves 1:1 with your hand.
+- **Walking feel:** the head bob follows your footsteps and eases in and out. The camera leans slightly into strafes and dips when you land. The gun lags a touch behind fast turns. Other players' legs step in the direction they're actually moving.
+- **Auto quality:** if the frame rate drops below about 50 FPS, the game renders at a lower resolution (down to 60%). If that isn't enough, it turns the glow off for that session and tells you; switch **Bloom & Glow** back on in Settings to undo it. The glow itself is blurred at half resolution. Turn on **Show FPS** in Settings to see your frame rate.
+
 If your browser can't start WebGL, the game tells you how to turn on hardware acceleration instead of starting. The 3D view uses [Three.js](https://threejs.org) r128, included in `vendor/three/`.
 
 ## Online play

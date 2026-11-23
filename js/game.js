@@ -755,7 +755,8 @@ function movePlayer(p, dt, canAct) {
     p.dashT -= dt;
     if (Math.random() < 0.9) G.parts.push({ k: 'ghost', x: p.x, y: p.y, angle: p.angle, color: p.color, life: 0.25, max: 0.25 });
   } else {
-    const k = Math.min(1, CFG.ACCEL * phys.accel * dt * (airborne ? CFG.AIR_CONTROL : 1));
+    // ease toward the target speed the same way at any frame rate
+    const k = 1 - Math.exp(-CFG.ACCEL * phys.accel * dt * (airborne ? CFG.AIR_CONTROL : 1));
     p.vx = lerp(p.vx, ix * speed, k); p.vy = lerp(p.vy, iy * speed, k);
   }
   if (p.wantDash && canAct && p.dashCd <= 0 && p.dashT <= 0) {

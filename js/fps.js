@@ -19,7 +19,10 @@ const FPS = (() => {
   const MAX_SPARKS = 3000;
   const puffPool = [], ringPool = [];
   let gun, gunMuzzle, gunGlow, gunOrb;
-  let bobT = 0, deathT = 0, fovNow = 78, recoilKick = 0;
+  let deathT = 0, fovNow = 78, recoilKick = 0;
+  // first-person walk feel: footstep phase, smoothed bob amount, strafe lean, landing dip, gun sway when turning
+  const walk = { phase: 0, amt: 0, lean: 0, landT: 9, landAmp: 0, prevZ: 0, prevVz: 0, yaw: 0, pitch: 0, swayX: 0, swayY: 0, init: false };
+  const STEP_LEN = 78;   // px per footstep (about 2 m)
   const colorCache = new Map();
   const col = c => { let v = colorCache.get(c); if (!v) { v = new THREE.Color(c); colorCache.set(c, v); } return v; };
   const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3();
@@ -90,6 +93,9 @@ const FPS = (() => {
         composer = new THREE.EffectComposer(renderer);
         composer.addPass(new THREE.RenderPass(scene, camera));
         bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(512, 512), 1.0, 0.5, 0.2);
+        // the glow is soft anyway, so blur it at half resolution: looks the same, costs about a quarter as much
+        const bloomSize = bloomPass.setSize.bind(bloomPass);
+        bloomPass.setSize = (w, h) => bloomSize(Math.max(2, Math.round(w / 2)), Math.max(2, Math.round(h / 2)));
         composer.addPass(bloomPass);
       } catch (e) { composer = null; bloomPass = null; }
     }
@@ -99,8 +105,35 @@ const FPS = (() => {
     window.addEventListener('resize', resize);
     api.ready = true;
   }
+  /* Auto quality: if the frame rate drops, render at a lower resolution (down to 60%), and as a last resort
+     switch the glow off for this session, so turning and aiming stay smooth. */
+  const perf = { acc: 0, n: 0, scale: 1, maxScale: 1, cool: 2, upAt: -1, slow: 0, noBloom: false };
+  const MIN_SCALE = 0.6;
+  function adaptQuality(dt) {
+    if (G.state !== 'playing' || document.hidden) { perf.acc = perf.n = 0; return; }
+    perf.acc += dt; perf.n++; perf.cool -= dt;
+    if (perf.acc < 1) return;
+    const fps = perf.n / perf.acc;
+    perf.acc = perf.n = 0;
+    if (fps < 50) {
+      // going up made it worse: stay below that level from now on
+      if (perf.upAt >= 0 && perf.cool > -3) perf.maxScale = Math.min(perf.maxScale, perf.upAt - 0.1);
+      perf.upAt = -1;
+      if (perf.scale > MIN_SCALE + 0.001) { perf.scale = Math.max(MIN_SCALE, perf.scale - 0.15); resize(); perf.cool = 3; }
+      else if (++perf.slow >= 3 && !perf.noBloom && G.settings.bloom && composer) { perf.noBloom = true; G.emit('perf', 'bloom-off'); }
+    } else {
+      perf.slow = 0;
+      if (fps >= 57 && perf.cool <= 0 && perf.scale < perf.maxScale - 0.001) {
+        perf.scale = Math.min(perf.maxScale, perf.scale + 0.1); perf.upAt = perf.scale; resize(); perf.cool = 4;
+      }
+    }
+  }
+  const useBloom = () => G.settings.bloom && composer && !perf.noBloom;
+  api.resetGlow = () => { perf.noBloom = false; perf.slow = 0; };
+  api.quality = () => ({ scale: perf.scale, maxScale: perf.maxScale, bloom: !!useBloom(), bloomRes: bloomPass ? bloomPass.renderTargetBright.width : 0, screenRes: renderer.domElement.width });
+
   function resize() {
-    const w = innerWidth, h = innerHeight, pr = Math.min(1.5, window.devicePixelRatio || 1);
+    const w = innerWidth, h = innerHeight, pr = Math.min(1.5, window.devicePixelRatio || 1) * perf.scale;
     renderer.setPixelRatio(pr);
     renderer.setSize(w, h, false);
     if (composer) { composer.setPixelRatio(pr); composer.setSize(w, h); }
@@ -520,8 +553,17 @@ const FPS = (() => {
   const AIM_POSE = { r: [1.33, 0.42], l: [1.38, -1.05] };   // [lift forward, turn inward]
   function poseNoob(m, p, dt) {
     const speed = Math.hypot(p.vx || 0, p.vy || 0);
-    const moving = Math.min(1, speed / CFG.SPEED);
-    m.phase += dt * (3 + speed * 0.045);
+    // walk cycle follows the distance covered (one full stride = two steps per 150 px), easing in and out
+    m.walk = (m.walk || 0) + (Math.min(1, speed / CFG.SPEED) - (m.walk || 0)) * Math.min(1, dt * 8);
+    const moving = m.walk;
+    m.phase += Math.min(speed, CFG.SPEED * 1.4) * dt * (Math.PI * 2 / 150);
+    // legs swing the way the noob is moving (strafing, backpedalling), not only the way it faces
+    if (speed > 20) {
+      let rel = angDiff(p.angle, Math.atan2(p.vy, p.vx));
+      if (rel > Math.PI / 2) rel -= Math.PI; else if (rel < -Math.PI / 2) rel += Math.PI;
+      m.legYaw = (m.legYaw || 0) + angDiff(m.legYaw || 0, rel) * Math.min(1, dt * 10);
+    }
+    const legYaw = -(m.legYaw || 0);
     if (p.falling) {
       // flail on the way down
       const w = Math.sin(G.time * 22) * 0.5;
@@ -531,10 +573,11 @@ const FPS = (() => {
     }
     if (p.z > 0) {
       // jump pose
-      m.legL.rotation.set(0, 0, 0.55); m.legR.rotation.set(0, 0, -0.35);
+      m.legL.rotation.set(0, legYaw, 0.55); m.legR.rotation.set(0, legYaw, -0.35);
     } else {
-      const swing = Math.sin(m.phase) * 0.75 * moving;
-      m.legL.rotation.set(0, 0, swing); m.legR.rotation.set(0, 0, -swing);
+      const swing = Math.sin(m.phase) * 0.7 * moving;
+      m.legL.rotation.set(0, legYaw, swing); m.legR.rotation.set(0, legYaw, -swing);
+      m.g.position.y += Math.abs(Math.sin(m.phase)) * 1.6 * moving;   // body rises a little with each step
     }
     const kick = p.recoil * 0.12;
     const knife = p.slot === 'knife';
@@ -705,8 +748,15 @@ const FPS = (() => {
     setViewWeapon(h.slot === 'knife' ? 'knife' : h.weapon === 'pistol' ? 'pistol' : 'rifle');
     const base = VIEW[activeWeapon].pos;
     const surv = isSurvival();
-    const speed = Math.min(1, Math.hypot(h.vx, h.vy) / CFG.SPEED);
-    const bx = Math.cos(bobT) * 0.35 * speed, by = Math.abs(Math.sin(bobT)) * 0.45 * speed;
+    // the gun bobs with your steps and lags a little behind the camera when you turn or look up and down
+    if (!walk.init) { walk.yaw = h.angle; walk.pitch = h.pitch || 0; walk.init = true; }
+    const yawRate = angDiff(walk.yaw, h.angle) / Math.max(dt, 1e-3), pitchRate = ((h.pitch || 0) - walk.pitch) / Math.max(dt, 1e-3);
+    walk.yaw = h.angle; walk.pitch = h.pitch || 0;
+    const ks = Math.min(1, dt * 12);
+    walk.swayX += (clamp(-yawRate * 0.09, -0.9, 0.9) - walk.swayX) * ks;
+    walk.swayY += (clamp(-pitchRate * 0.07, -0.7, 0.7) - walk.swayY) * ks;
+    const bx = Math.sin(walk.phase) * 0.4 * walk.amt + walk.swayX;
+    const by = (1 - Math.cos(2 * walk.phase)) * 0.5 * 0.5 * walk.amt - walk.swayY;
     let reloadTilt = 0;
     if (h.reloadT > 0) {
       const f = 1 - h.reloadT / gunStats(h).reload;
@@ -716,7 +766,7 @@ const FPS = (() => {
     const sw = activeWeapon === 'knife' && h.swingT > 0 ? Math.sin((1 - h.swingT / 0.25) * Math.PI) : 0;
     if (activeWeapon === 'knife') reloadTilt = 0;
     gun.position.set(base[0] + bx - sw * 3.5, base[1] - by - reloadTilt * 2.2 + sw * 1.2, base[2] + h.recoil * 1.2 - sw * 3);
-    gun.rotation.set(h.recoil * 0.12 - reloadTilt * 0.6 - sw * 0.5, reloadTilt * 0.4 + sw * 0.9, reloadTilt * 0.3 + sw * 0.6);
+    gun.rotation.set(h.recoil * 0.12 - reloadTilt * 0.6 - sw * 0.5 + walk.swayY * 0.04, reloadTilt * 0.4 + sw * 0.9 - walk.swayX * 0.05, reloadTilt * 0.3 + sw * 0.6);
     let c = col(h.color);
     if (h.reloadT > 0 && activeWeapon !== 'knife') c = col('#ffb627');
     gunGlow.color.copy(c);
@@ -866,9 +916,24 @@ const FPS = (() => {
     if (G.attract || !h) { spectate(dt); return; }
 
     // camera
-    const speed = Math.min(1, Math.hypot(h.vx, h.vy) / CFG.SPEED);
-    bobT += dt * (4 + speed * 8);
-    let eye = V3.EYE + h.z + (h.z > 0 ? 0 : Math.sin(bobT * 2) * 1.1 * speed), roll = 0;
+    adaptQuality(dt);
+    const hs = Math.hypot(h.vx, h.vy);
+    const grounded = h.z <= 0 && !h.falling;
+    // head bob follows your footsteps (distance walked), and eases in and out when you start and stop
+    walk.amt += ((grounded && h.alive && h.dashT <= 0 ? Math.min(1, hs / CFG.SPEED) : 0) - walk.amt) * Math.min(1, dt * 8);
+    walk.phase += Math.min(hs, CFG.SPEED * 1.4) * dt / STEP_LEN * Math.PI;
+    const bobY = -(1 - Math.cos(2 * walk.phase)) * 0.5 * 1.6 * walk.amt;   // one dip per step
+    const bobX = Math.sin(walk.phase) * 0.8 * walk.amt;                      // sway from foot to foot
+    // a small dip when you land from a jump
+    if (walk.prevZ > 0 && h.z <= 0 && h.alive) { walk.landT = 0; walk.landAmp = Math.min(6, 1.5 + Math.abs(walk.prevVz) * 0.012); }
+    walk.prevZ = h.z; walk.prevVz = h.vz || 0;
+    walk.landT += dt;
+    const land = walk.landT < 0.3 ? -Math.sin(walk.landT / 0.3 * Math.PI) * walk.landAmp : 0;
+    // lean slightly into strafes
+    const rx = -Math.sin(h.angle), ry = Math.cos(h.angle);
+    const side = h.alive ? (h.vx * rx + h.vy * ry) / CFG.SPEED : 0;
+    walk.lean += (clamp(-side, -1.2, 1.2) * 0.022 - walk.lean) * Math.min(1, dt * 8);
+    let eye = V3.EYE + h.z + bobY + land, roll = walk.lean;
     if (!h.alive) {
       deathT += dt;
       const f = Math.min(1, deathT * 2.2);
@@ -876,7 +941,7 @@ const FPS = (() => {
     } else deathT = 0;
     recoilKick = Math.max(recoilKick * (1 - dt * 14), h.recoil * 0.025);
     const sh = G.cam.shake * 0.25;
-    camera.position.set(h.x + (sh ? rand(-sh, sh) : 0), eye + (sh ? rand(-sh, sh) : 0), h.y);
+    camera.position.set(h.x + rx * bobX + (sh ? rand(-sh, sh) : 0), eye + (sh ? rand(-sh, sh) : 0), h.y + ry * bobX);
     camera.rotation.set(clamp(h.pitch + recoilKick, -V3.PITCH_MAX, V3.PITCH_MAX), -h.angle - Math.PI / 2, roll);
     const targetFov = 78 + (h.dashT > 0 ? 12 : 0) + (h.power.haste > 0 ? 4 : 0) - (h.charging ? h.charge * 6 : 0);
     fovNow += (targetFov - fovNow) * Math.min(1, dt * 12);
@@ -889,7 +954,7 @@ const FPS = (() => {
     syncParticles();
     syncLockLines();
 
-    if (G.settings.bloom && composer) composer.render();
+    if (useBloom()) composer.render();
     else renderer.render(scene, camera);
   }
 
@@ -913,7 +978,7 @@ const FPS = (() => {
     syncPads();
     syncBeams();
     syncParticles();
-    if (G.settings.bloom && composer) composer.render();
+    if (useBloom()) composer.render();
     else renderer.render(scene, camera);
   }
 

@@ -222,7 +222,12 @@ function deploy() {
 let ignoreUnlock = false;
 function lockPointer() {
   if (G.view !== 'fps' || document.pointerLockElement === canvas) return;
-  try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* not available */ }
+  // raw mouse input (no OS acceleration) makes turning 1:1 with your hand; fall back where it isn't supported
+  const plain = () => { try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* not available */ } };
+  try {
+    const r = canvas.requestPointerLock({ unadjustedMovement: true });
+    if (r && r.catch) r.catch(plain);
+  } catch (e) { plain(); }
 }
 function unlockPointer() {
   if (!document.pointerLockElement) return;
@@ -565,6 +570,7 @@ document.querySelectorAll('[data-set]').forEach(el => {
     settings[k] = el.type === 'checkbox' ? el.checked : +el.value;
     applySettings();
     if (k === 'sfx' || k === 'master') Sound.sfx.hitmark();
+    if (k === 'bloom' && settings.bloom && FPS.resetGlow) FPS.resetGlow();   // you asked for the glow back
   });
 });
 
@@ -661,7 +667,10 @@ window.addEventListener('blur', () => { Input.keys = {}; Input.lmb = Input.rmb =
 window.addEventListener('mousemove', e => {
   Input.mx = e.clientX; Input.my = e.clientY;
   if (G.view === 'fps' && !G.attract && (G.state === 'playing' || G.state === 'countdown')) {
-    Input.lookX += e.movementX || 0; Input.lookY += e.movementY || 0;
+    const dx = e.movementX || 0, dy = e.movementY || 0;
+    // some browsers send a bogus huge jump (e.g. right after the mouse is captured): skip it instead of spinning
+    if (Math.abs(dx) > 600 || Math.abs(dy) > 600) return;
+    Input.lookX += dx; Input.lookY += dy;
   }
 });
 canvas.addEventListener('mousedown', e => {
@@ -929,6 +938,7 @@ G.on('waveClear', w => {
   announce('WAVE CLEARED', `VEST RESTORED · NEXT WAVE IN ${SURV.WAVE_BREAK}`, '#b6ff3b', 4, 'wave cleared');
   Sound.sfx.streak();
 });
+G.on('perf', what => { if (what === 'bloom-off') toast('GLOW TURNED OFF FOR SMOOTHER PLAY · SETTINGS TO TURN IT BACK ON'); });
 G.on('power', t => { announce(POWERS[t].label, 'POWER-UP ACQUIRED', POWERS[t].color, 1); });
 G.on('hurt', () => {
   const d = $('fx-damage');
