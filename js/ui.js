@@ -113,9 +113,9 @@ function drawGunPreview(canvas, weapon) {
 }
 
 const AIM_DESC = {
-  noob: '<b>For beginners.</b> Bots take 1 s to lock on, miss about half their shots, fire slowly and almost never go for the head. Start here to learn the game.',
-  pro: '<b>A fair fight.</b> Bots lock on in 0.6 s and miss about 1 in 4 shots, more when you keep moving.',
-  elite: '<b>For experts.</b> Bots lock on in 0.45 s, rarely miss, fire faster and go for the head more often.',
+  noob: '<b>For beginners.</b> Bots react slowly, take 1 s to lock on, fire slowly and almost never go for the head. They hit about 1 shot in 4 if you stand still, and far fewer if you keep moving. Start here to learn the game.',
+  pro: '<b>A fair fight.</b> Bots lock on in 0.6 s and aim like a decent player. They hit about 4 shots in 10 if you stand still, about 2 in 10 if you keep moving.',
+  elite: '<b>For experts.</b> Bots lock on in 0.45 s, react fast and go for the head more often. They hit about half their shots if you stand still. Keep moving!',
 };
 function segment(id, key, conv) {
   document.querySelectorAll(`#${id} button`).forEach(b => b.addEventListener('click', () => {

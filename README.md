@@ -45,7 +45,7 @@ In Lone Wolf and Bot Rush:
 - **Headshots:** a headshot does **50** damage and a body hit does **25**.
 - **3 lives:** the HUD shows your lives as hearts above your vest bar. In Lone Wolf you're back 2 s after losing a life, and the wave carries on. In Bot Rush you're back in 1.2 s, but the clock keeps running. Lose all 3 and the run ends.
 - **Bot warning:** a bot shows a red lock-on line before it fires.
-- **Aimbots miss sometimes:** a shot is more likely to go wide when you're moving, dashing or jumping, or far away.
+- **Aimbots aim like real players:** their crosshair trails you by their reaction time, so they shoot where you were a moment ago and never lead a moving target. Every shot also has some spread, which grows on long bursts, while the bot is moving, right after it gets hit, and when you dash or jump. Far shots miss more, because the spread is an angle.
 - **Shake them off:** dashing or jumping while a bot is still locking on can break its lock, so it has to start over.
 - **Bot Rush:** keeps 3 aimbots in the arena.
 
@@ -53,11 +53,13 @@ In Lone Wolf and Bot Rush:
 
 Pick the level on the setup screen. New players start on **Noob**.
 
-| Level | Lock-on | Shots that miss (standing still → max) | Aimed at the head | Time between shots | Dash or jump breaks a lock |
-| --- | --- | --- | --- | --- | --- |
-| **Noob**: for beginners learning the game | 1.0 s | 45% → 85% | 5% | 0.7 s | 80% |
-| **Pro**: a fair fight | 0.6 s | 25% → 70% | 20% | 0.45 s | 50% |
-| **Elite**: for experts | 0.45 s | 12% → 45% | 30% | 0.38 s | 30% |
+| Level | Reaction | Lock-on | Shots that hit you (standing still / strafing / strafing and jumping) | Aimed at the head | Time between shots | Dash or jump breaks a lock |
+| --- | --- | --- | --- | --- | --- | --- |
+| **Noob**: for beginners learning the game | 0.45 s | 1.0 s | about 28% / 15% / 16% | 5% | 0.7 s | 80% |
+| **Pro**: a fair fight | 0.3 s | 0.6 s | about 38% / 21% / 13% | 15% | 0.5 s | 50% |
+| **Elite**: for experts | 0.2 s | 0.45 s | about 55% / 24% / 20% | 25% | 0.4 s | 30% |
+
+The hit rates were measured in simulated Lone Wolf matches.
 
 All levels keep 150 HP, 3 shots and a 4 s reload. Noob bots also wobble more when aiming and rarely dodge.
 

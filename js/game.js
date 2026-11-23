@@ -66,14 +66,16 @@ const SURV = {
   WAVE_BREAK: 4, MAX_BOTS: 8,
 };
 /* Aimbot levels (Lone Wolf and Bot Rush). NOOB is for learning the game, PRO is a fair fight, ELITE is for experts.
+   Bots aim like real players: their crosshair trails you by their reaction time (react, seconds), so they shoot
+   where you were a moment ago, and every shot has some spread (radians), which grows on long bursts, while the
+   bot is moving and right after it gets hit.
    lock: seconds a bot needs a clear line on you before it fires · fireInt: seconds between its shots
-   head: share of shots aimed at the head · miss: chance a shot goes wide, plus extra when you're
-   moving / dashing or jumping / far away, capped at missMax · lockBreak: chance a dash or jump shakes off
-   a bot that is locking on · dodge: how often a bot dodges when hit · wobble: how much its aim drifts (radians) */
+   head: share of shots aimed at the head · lockBreak: chance a dash or jump shakes off a bot that is locking on
+   dodge: how often a bot dodges when hit · wobble: how much its aim drifts while tracking (radians) */
 const AIMBOT_LEVELS = {
-  noob:  { name: 'NOOB',  lock: 1.0,  fireInt: 0.7,  head: 0.05, miss: 0.45, missMoving: 0.15, missEvade: 0.25, missFar: 0.1,  missMax: 0.85, lockBreak: 0.8, dodge: 0.1,  wobble: 0.07 },
-  pro:   { name: 'PRO',   lock: 0.6,  fireInt: 0.45, head: 0.2,  miss: 0.25, missMoving: 0.15, missEvade: 0.25, missFar: 0.1,  missMax: 0.7,  lockBreak: 0.5, dodge: 0.35, wobble: 0.03 },
-  elite: { name: 'ELITE', lock: 0.45, fireInt: 0.38, head: 0.3,  miss: 0.12, missMoving: 0.1,  missEvade: 0.15, missFar: 0.05, missMax: 0.45, lockBreak: 0.3, dodge: 0.5,  wobble: 0.015 },
+  noob:  { name: 'NOOB',  lock: 1.0,  fireInt: 0.7,  head: 0.05, react: 0.45, spread: 0.05,  lockBreak: 0.8, dodge: 0.1, wobble: 0.06 },
+  pro:   { name: 'PRO',   lock: 0.6,  fireInt: 0.5,  head: 0.15, react: 0.3,  spread: 0.032, lockBreak: 0.5, dodge: 0.3, wobble: 0.03 },
+  elite: { name: 'ELITE', lock: 0.45, fireInt: 0.4,  head: 0.25, react: 0.2,  spread: 0.02,  lockBreak: 0.3, dodge: 0.5, wobble: 0.015 },
 };
 const aimLevel = () => AIMBOT_LEVELS[G.cfg && G.cfg.aimLevel] || AIMBOT_LEVELS.pro;
 // "solo" rules (aimbots, magazines, headshots) apply to Lone Wolf and Bot Rush
@@ -549,7 +551,10 @@ function beamVert(p) {
   const gz = V3.GUN_Z + p.z;
   if (!t || !t.alive) return { z: gz, k: 0 };
   const dist = Math.max(30, Math.hypot(t.x - p.x, t.y - p.y));
-  const aimZ = (p.aimHead ? V3.HEAD_Z : V3.BODY_AIM + (p.ai.noise || 0) * 40) + t.z;
+  if (!isSurvival()) return { z: gz, k: (V3.BODY_AIM + (p.ai.noise || 0) * 40 + t.z - gz) / dist };
+  // aimbots aim where their crosshair is (it trails a jump too) and their shots spread up and down as well
+  const az = p.ai.az != null ? p.ai.az : t.z;
+  const aimZ = (p.aimHead ? V3.HEAD_Z : V3.BODY_AIM) + az + randn() * (p.shotSpread || 0) * 0.6 * dist;
   return { z: gz, k: (aimZ - gz) / dist };
 }
 
@@ -910,32 +915,33 @@ function slashFx(p, hit) {
   }
 }
 
-// chance an aimbot's shot goes wide: higher when the target is moving, dashing, jumping or far away
-function botMissChance(b, t) {
-  const L = aimLevel();
-  let c = L.miss;
-  if (Math.hypot(t.vx || 0, t.vy || 0) > 120) c += L.missMoving;
-  if (t.dashT > 0 || t.z > 4) c += L.missEvade;
-  if (d2(b.x, b.y, t.x, t.y) > 600 * 600) c += L.missFar;
-  return Math.min(L.missMax, c);
+// roughly normal random number (mean 0, standard deviation 1, never beyond ±3)
+function randn() { return (Math.random() + Math.random() + Math.random() - 1.5) * 2; }
+
+// How far an aimbot's shot can stray, in radians: wider on a long burst, while it moves, right after it
+// gets hit, and when you're dashing or in the air.
+function botSpread(b, t) {
+  const L = aimLevel(), ai = b.ai;
+  let sd = L.spread;
+  sd *= 1 + 0.35 * Math.min(3, ai.burst || 0);                  // recoil: follow-up shots get sloppier
+  if (Math.hypot(b.vx, b.vy) > 60) sd *= 1.35;                  // shooting on the move
+  if (G.time - b.lastHurt < 0.6) sd *= 1.6;                     // flinch after being hit
+  if (t.dashT > 0 || t.z > 4) sd *= 1.3;                        // hard to follow a dash or a jump
+  return sd;
 }
 
-// Aimbot: tracks you, but sometimes loses its aim and the shot goes wide.
-// Shots that land mostly hit the body; some go for the head.
+// Aimbot shot: fires at where its crosshair is (which trails you by its reaction time), plus spread.
+// It never leads a moving target, so strafing, dashing and jumping make it miss.
 function botAimAngle(b) {
-  const t = b.ai.target;
+  const t = b.ai.target, ai = b.ai;
   if (!t) return b.angle;
-  const base = Math.atan2(t.y - b.y, t.x - b.x);
-  const dist = Math.max(40, Math.hypot(t.x - b.x, t.y - b.y));
-  if (Math.random() < botMissChance(b, t)) {
-    b.aimHead = false;
-    const off = (t.r + rand(8, 34)) * (Math.random() < 0.5 ? -1 : 1);
-    return base + Math.asin(clamp(off / dist, -1, 1));
-  }
+  ai.burst = G.time - (ai.lastShot || -9) < 0.9 ? (ai.burst || 0) + 1 : 0;
+  ai.lastShot = G.time;
+  const sd = botSpread(b, t);
+  b.shotSpread = sd;
   b.aimHead = Math.random() < aimLevel().head;
-  if (b.aimHead) return base;
-  const off = rand(SURV.HEAD_R + 2, t.r - 2) * (Math.random() < 0.5 ? -1 : 1);
-  return base + Math.asin(clamp(off / dist, -1, 1));
+  const ax = ai.ax != null ? ai.ax : t.x, ay = ai.ay != null ? ai.ay : t.y;
+  return Math.atan2(ay - b.y, ax - b.x) + randn() * sd;
 }
 
 
@@ -1143,8 +1149,15 @@ function aimbotUpdate(b, dt, mx, my, ml) {
   const sees = t && d2(b.x, b.y, t.x, t.y) < 1400 * 1400 && canSee(b, t);
   if (sees) {
     ai.target = t;
-    // tracks you with a slight wobble
-    b.angle = Math.atan2(t.y - b.y, t.x - b.x) + Math.sin(G.time * 3.1 + (+b.id || 0) * 1.7) * L.wobble;
+    // its crosshair chases you with a delay (reaction time); when it first spots you it flicks roughly onto you
+    if (ai.ax == null || G.time - (ai.lastSeen || -9) > 0.5) {
+      const off = rand(30, 70) * (Math.random() < 0.5 ? -1 : 1);
+      ai.ax = t.x - Math.sin(b.angle) * off; ai.ay = t.y + Math.cos(b.angle) * off; ai.az = t.z;
+    }
+    const k = 1 - Math.exp(-dt / L.react);
+    ai.ax += (t.x - ai.ax) * k; ai.ay += (t.y - ai.ay) * k; ai.az += (t.z - ai.az) * k;
+    ai.lastSeen = G.time;
+    b.angle = Math.atan2(ai.ay - b.y, ai.ax - b.x) + Math.sin(G.time * 3.1 + (+b.id || 0) * 1.7) * L.wobble;
     // a dash or jump can shake off a bot that is still locking on
     const evading = t.dashT > 0 || t.z > 4;
     if (evading && !ai.evadeSeen && ai.lock > 0 && ai.lock < L.lock && Math.random() < L.lockBreak) ai.lock = 0;
