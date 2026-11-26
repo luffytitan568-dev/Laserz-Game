@@ -220,8 +220,12 @@ function deploy() {
 
 /* ---------------------------- first-person pointer lock ---------------------------- */
 let ignoreUnlock = false;
+const mouseLocked = () => document.pointerLockElement === canvas;
+// in a match but the browser isn't giving us the mouse (lock refused, lost, or not asked for yet)
+const needsMouse = () => G.view === 'fps' && !G.attract && !!G.human && !screen && !mouseLocked() &&
+  (G.state === 'playing' || G.state === 'countdown') && document.body.classList.contains('playing');
 function lockPointer() {
-  if (G.view !== 'fps' || document.pointerLockElement === canvas) return;
+  if (G.view !== 'fps' || mouseLocked()) return;
   // raw mouse input (no OS acceleration) makes turning 1:1 with your hand; fall back where it isn't supported
   const plain = () => { try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* not available */ } };
   try {
@@ -235,6 +239,8 @@ function unlockPointer() {
   document.exitPointerLock();
 }
 document.addEventListener('pointerlockchange', () => {
+  document.body.classList.toggle('locked', mouseLocked());
+  Input.lookX = Input.lookY = 0;   // drop any movement from before the mouse was captured
   if (document.pointerLockElement) return;
   if (ignoreUnlock) { ignoreUnlock = false; return; }
   // Esc releases the mouse in first person: treat it as pause
@@ -628,6 +634,8 @@ window.addEventListener('keydown', e => {
     return;
   }
   Sound.init();
+  // lost the mouse mid-match? pressing a movement or ability key grabs it back (a key press counts as a click for this)
+  if (e.code !== 'Escape' && needsMouse()) lockPointer();
   if (e.code === 'Escape' && G.mapOpen) { toggleMap(false); return; }
   if (e.code === 'Escape') {
     const openModal = [...document.querySelectorAll('.modal')].find(m => !m.classList.contains('hidden'));
@@ -666,7 +674,8 @@ window.addEventListener('wheel', e => {
 window.addEventListener('blur', () => { Input.keys = {}; Input.lmb = Input.rmb = Input.charge = false; if (!G.attract) pauseGame(); });
 window.addEventListener('mousemove', e => {
   Input.mx = e.clientX; Input.my = e.clientY;
-  if (G.view === 'fps' && !G.attract && (G.state === 'playing' || G.state === 'countdown')) {
+  // only turn while the game has the mouse: otherwise your real cursor and the crosshair drift apart
+  if (G.view === 'fps' && !G.attract && mouseLocked() && (G.state === 'playing' || G.state === 'countdown')) {
     const dx = e.movementX || 0, dy = e.movementY || 0;
     // some browsers send a bogus huge jump (e.g. right after the mouse is captured): skip it instead of spinning
     if (Math.abs(dx) > 600 || Math.abs(dy) > 600) return;
@@ -675,7 +684,8 @@ window.addEventListener('mousemove', e => {
 });
 canvas.addEventListener('mousedown', e => {
   Sound.init();
-  if (G.view === 'fps' && !G.attract && G.state !== 'paused') lockPointer();
+  // a click that captures the mouse doesn't also fire
+  if (needsMouse()) { lockPointer(); return; }
   if (e.button === 0) Input.lmb = true;
   if (e.button === 2) Input.rmb = true;
 });
@@ -786,6 +796,7 @@ function updateHud() {
   setText('st-tags', h.tags); setText('st-deaths', surv ? h.headshots : h.deaths); setText('st-streak', h.streak);
   setText('st-acc', (h.shots ? Math.round(h.hitsLanded / h.shots * 100) : 0) + '%');
 
+  $('lock-hint').classList.toggle('hidden', !needsMouse());
   // vitals
   $('lives').classList.toggle('hidden', !surv);
   if (surv) $('lives').querySelectorAll('i').forEach((e, i) => e.classList.toggle('lost', i >= G.lives));

@@ -24,7 +24,8 @@ html, body {
   font-family: var(--ui); font-weight: 600;
   user-select: none; -webkit-user-select: none;
 }
-body.playing, body.playing canvas { cursor: none; }
+/* the browser hides the cursor while the game has the mouse; if it doesn't, show it so it matches the CLICK TO AIM prompt */
+body.playing.locked, body.playing.locked canvas { cursor: none; }
 button { font: inherit; color: inherit; cursor: pointer; }
 .hidden { display: none !important; }
 
@@ -748,3 +749,10 @@ table.hist td, table.hist th { white-space: nowrap; }
 .lives span { margin-right: 4px; }
 .lives i { width: 16px; height: 14px; background: var(--pink); clip-path: path('M8 14 L1.2 7 A3.9 3.9 0 0 1 8 2.2 A3.9 3.9 0 0 1 14.8 7 Z'); filter: drop-shadow(0 0 4px var(--pink)); transition: opacity .3s, background .3s; }
 .lives i.lost { background: rgba(255,255,255,0.14); filter: none; }
+
+/* shown when a match is running but the mouse isn't captured */
+.lock-hint { position: absolute; left: 50%; top: 58%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 22px; background: rgba(4,5,11,0.78); border: 1px solid var(--cyan); clip-path: var(--clip-sm); text-align: center; animation: lockPulse 1.4s ease-in-out infinite; }
+.lock-hint.hidden { display: none; }
+.lock-hint b { font-family: var(--display); letter-spacing: 4px; color: var(--cyan); font-size: 18px; }
+.lock-hint span { font-size: 12px; letter-spacing: 1.5px; color: var(--muted); }
+@keyframes lockPulse { 50% { box-shadow: 0 0 18px rgba(39,232,255,0.45); } }

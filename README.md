@@ -162,6 +162,10 @@ LASERZ is played in first person only. The menus show a 3D chase camera followin
 
 If your browser can't start WebGL, the game tells you how to turn on hardware acceleration instead of starting. The 3D view uses [Three.js](https://threejs.org) r128, included in `vendor/three/`.
 
+### If your cursor shows up in a match
+
+The game captures your mouse (pointer lock) so the crosshair can follow it. The browser releases it when you press `Esc`, and also when something else takes focus: a notification, a game or chat overlay, a touchpad gesture, or the Windows key. When that happens, the match pauses, or shows **CLICK TO AIM** if it can't capture the mouse. The camera never turns while the mouse is free, so your cursor and the crosshair can't drift apart. Click the game, or press any key, to capture the mouse again. That first click doesn't fire.
+
 ## Online play
 
 1. One player clicks **HOST A LOBBY** on the dashboard and shares the **Lobby ID** shown (their player ID).
