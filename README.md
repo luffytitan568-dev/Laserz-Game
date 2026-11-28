@@ -4,7 +4,7 @@ A fast first-person laser tag arena shooter that runs in the browser. You play a
 
 ## Play
 
-**Play online:** https://hdsaphcm-alt.github.io/Laserz/ (GitHub Pages, once it's switched on, see [Publishing](#publishing-on-github-pages)).
+**Play online:** https://luffytitan568-dev.github.io/Laserz-Game/ (GitHub Pages, once it's switched on, see [Publishing](#publishing-on-github-pages)).
 
 
 Serve the folder and open it in a modern browser:
@@ -233,6 +233,6 @@ The game is plain static files, so GitHub Pages can host it as is (`.nojekyll` m
 1. Merge the game into `main`.
 2. Free GitHub Pages needs a public repository: **Settings → General → Danger Zone → Change visibility → Public**.
 3. **Settings → Pages → Build and deployment → Source: Deploy from a branch**, pick **`main`** and **`/ (root)`**, then **Save**.
-4. After a minute or two the game is live at `https://hdsaphcm-alt.github.io/Laserz/`. Every push to `main` updates it.
+4. After a minute or two the game is live at `https://luffytitan568-dev.github.io/Laserz-Game/`. Every push to `main` updates it.
 
-Online play works there through the free PeerJS server. For Google sign-in, add `https://hdsaphcm-alt.github.io` to the OAuth client's authorized origins (see [Turning on Google sign-in](#turning-on-google-sign-in)).
+Online play works there through the free PeerJS server. For Google sign-in, add `https://luffytitan568-dev.github.io` to the OAuth client's authorized origins (see [Turning on Google sign-in](#turning-on-google-sign-in)).
