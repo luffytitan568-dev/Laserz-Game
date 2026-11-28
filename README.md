@@ -146,6 +146,7 @@ You carry a **gun** (`1`) and a **knife** (`3`, or `2`). The ammo panel at the b
 | **Knife** | unlimited | 0.5 s between slashes | 2 slashes/s | 50 |
 
 - **Lone Wolf / Bot Rush:** your gun holds 8 shots and reloads in 2 s; aimbots hold 3 and reload in 4 s.
+- **Thicker lasers for players:** real players' shots (yours and other people's online) are drawn thicker and hit a wider area: 8 px (about 20 cm) extra around the body and 4 px extra around the head. Bots don't get this, since they already aim for you. It's `PLAYER_BEAM_R` in `CFG` at the top of `js/game.js`.
 - **Reloading:** guns reload automatically when empty, or press `R`. Your gun keeps reloading while you hold the knife.
 - **Knife:** a short-range slash in front of you. You move 15% faster with it out, and it doesn't show you on the enemy radar.
 - **Crystals (power-ups):** picking up any crystal restores your vest to full, fills your magazine and makes super charge ready to fire, on top of its own effect. Rapid also gives infinite ammo for 8 s.
