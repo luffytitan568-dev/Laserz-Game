@@ -34,11 +34,15 @@ const POWERS = {
   rico: { label: 'RICOCHET', color: '#b6ff3b', glyph: 'B' },
   haste: { label: 'HASTE', color: '#ff5ce1', glyph: 'H' },
 };
+/* Arena Tag bot skill. Bots aim like real players (see AIMBOT_LEVELS below): react = how far (in seconds) their
+   crosshair trails a moving target, spread = how much each shot strays (radians), head = share of shots at the head,
+   wobble = aim drift while tracking, recoil = extra spread per follow-up shot (they fire full auto, so it's small).
+   reaction = delay before the first shot at a new target, turn = turn speed. */
 const DIFF = {
-  rookie:  { aimErr: 0.17, reaction: 0.6,  turn: 5,  lag: 0.22, dash: 0.12, heatLimit: 65, charge: 0.04, strafe: 0.5 },
-  veteran: { aimErr: 0.09, reaction: 0.38, turn: 8,  lag: 0.14, dash: 0.3,  heatLimit: 78, charge: 0.12, strafe: 0.8 },
-  elite:   { aimErr: 0.05, reaction: 0.24, turn: 12, lag: 0.08, dash: 0.5,  heatLimit: 86, charge: 0.2,  strafe: 1 },
-  insane:  { aimErr: 0.022, reaction: 0.13, turn: 18, lag: 0.03, dash: 0.7, heatLimit: 90, charge: 0.28, strafe: 1 },
+  rookie:  { recoil: 0.15, react: 0.45, spread: 0.045, head: 0.04, wobble: 0.025, reaction: 0.6,  turn: 5,  dash: 0.12, heatLimit: 65, charge: 0.04, strafe: 0.5 },
+  veteran: { recoil: 0.15, react: 0.34, spread: 0.03,  head: 0.1,  wobble: 0.015, reaction: 0.4,  turn: 8,  dash: 0.3,  heatLimit: 78, charge: 0.12, strafe: 0.8 },
+  elite:   { recoil: 0.15, react: 0.26, spread: 0.021, head: 0.18, wobble: 0.01,  reaction: 0.28, turn: 11, dash: 0.5,  heatLimit: 86, charge: 0.2,  strafe: 1 },
+  insane:  { recoil: 0.15, react: 0.19, spread: 0.015, head: 0.25, wobble: 0.006, reaction: 0.18, turn: 15, dash: 0.7,  heatLimit: 90, charge: 0.28, strafe: 1 },
 };
 const MODES = {
   tdm:  { name: 'TEAM TAG', limit: 50, teams: true },
@@ -74,9 +78,9 @@ const SURV = {
    head: share of shots aimed at the head · lockBreak: chance a dash or jump shakes off a bot that is locking on
    dodge: how often a bot dodges when hit · wobble: how much its aim drifts while tracking (radians) */
 const AIMBOT_LEVELS = {
-  noob:  { name: 'NOOB',  lock: 1.0,  fireInt: 0.7,  head: 0.05, react: 0.45, spread: 0.05,  lockBreak: 0.8, dodge: 0.1, wobble: 0.06 },
-  pro:   { name: 'PRO',   lock: 0.6,  fireInt: 0.5,  head: 0.15, react: 0.3,  spread: 0.032, lockBreak: 0.5, dodge: 0.3, wobble: 0.03 },
-  elite: { name: 'ELITE', lock: 0.45, fireInt: 0.4,  head: 0.25, react: 0.2,  spread: 0.02,  lockBreak: 0.3, dodge: 0.5, wobble: 0.015 },
+  noob:  { name: 'NOOB',  lock: 1.0,  fireInt: 0.7,  head: 0.05, react: 0.4,  spread: 0.042, lockBreak: 0.8, dodge: 0.1, wobble: 0.05 },
+  pro:   { name: 'PRO',   lock: 0.6,  fireInt: 0.5,  head: 0.15, react: 0.27, spread: 0.026, lockBreak: 0.5, dodge: 0.3, wobble: 0.025 },
+  elite: { name: 'ELITE', lock: 0.45, fireInt: 0.4,  head: 0.25, react: 0.18, spread: 0.016, lockBreak: 0.3, dodge: 0.5, wobble: 0.012 },
 };
 const aimLevel = () => AIMBOT_LEVELS[G.cfg && G.cfg.aimLevel] || AIMBOT_LEVELS.pro;
 // "solo" rules (aimbots, magazines, headshots) apply to Lone Wolf and Bot Rush
@@ -552,8 +556,7 @@ function beamVert(p) {
   const gz = V3.GUN_Z + p.z;
   if (!t || !t.alive) return { z: gz, k: 0 };
   const dist = Math.max(30, Math.hypot(t.x - p.x, t.y - p.y));
-  if (!isSurvival()) return { z: gz, k: (V3.BODY_AIM + (p.ai.noise || 0) * 40 + t.z - gz) / dist };
-  // aimbots aim where their crosshair is (it trails a jump too) and their shots spread up and down as well
+  // bots aim where their crosshair is (it trails a jump too) and their shots spread up and down as well
   const az = p.ai.az != null ? p.ai.az : t.z;
   const aimZ = (p.aimHead ? V3.HEAD_Z : V3.BODY_AIM) + az + randn() * (p.shotSpread || 0) * 0.6 * dist;
   return { z: gz, k: (aimZ - gz) / dist };
@@ -880,7 +883,7 @@ function updateWeapons(p, dt) {
     if (p === G.human) Sound.chargeStop();
     if (p.charge >= 0.25) {
       const c = p.charge;
-      fireBeam(p, true, c);
+      fireBeam(p, true, c, p.ai ? botAimAngle(p) : null);
       p.vx -= Math.cos(p.angle) * 260 * c; p.vy -= Math.sin(p.angle) * 260 * c;
       p.superCd = CFG.SUPER_CD;
       p.fireCd = 0.3;
@@ -899,7 +902,7 @@ function updateWeapons(p, dt) {
   const aimbot = isSurvival() && p.isBot;
   if (p.wantFire && p.fireCd <= 0 && p.ammo > 0) {
     p.fireCd = rapid && !aimbot ? CFG.RAPID_INT : gunStats(p).interval;
-    fireBeam(p, false, 0, aimbot ? botAimAngle(p) : null);
+    fireBeam(p, false, 0, p.ai ? botAimAngle(p) : null);
     if (!rapid || aimbot) p.ammo--;
     if (p.ammo <= 0) startReload(p);
   }
@@ -945,18 +948,36 @@ function randn() { return (Math.random() + Math.random() + Math.random() - 1.5) 
 
 // How far an aimbot's shot can stray, in radians: wider on a long burst, while it moves, right after it
 // gets hit, and when you're dashing or in the air.
+// aim settings for a bot: the aimbot level in Lone Wolf / Bot Rush, its skill in Arena Tag
+const botAim = b => isSurvival() ? aimLevel() : b.diff;
+
+// A bot's crosshair chases its target with a delay (its reaction time); when it first spots someone it flicks
+// roughly onto them. It never leads a moving target, so strafing, dashing and jumping make it miss.
+function trackCrosshair(b, t, dt) {
+  const ai = b.ai, P = botAim(b);
+  if (ai.ax == null || ai.aimFor !== t || G.time - (ai.aimSeenT || -9) > 0.5) {
+    const off = rand(30, 70) * (Math.random() < 0.5 ? -1 : 1);
+    ai.ax = t.x - Math.sin(b.angle) * off; ai.ay = t.y + Math.cos(b.angle) * off; ai.az = t.z;
+    ai.aimFor = t;
+  }
+  const k = 1 - Math.exp(-dt / P.react);
+  ai.ax += (t.x - ai.ax) * k; ai.ay += (t.y - ai.ay) * k; ai.az += (t.z - ai.az) * k;
+  ai.aimSeenT = G.time;
+  return Math.atan2(ai.ay - b.y, ai.ax - b.x) + Math.sin(G.time * 3.1 + (+b.id || 0) * 1.7) * P.wobble;
+}
+
 function botSpread(b, t) {
-  const L = aimLevel(), ai = b.ai;
+  const L = botAim(b), ai = b.ai;
   let sd = L.spread;
-  sd *= 1 + 0.35 * Math.min(3, ai.burst || 0);                  // recoil: follow-up shots get sloppier
+  sd *= 1 + (L.recoil != null ? L.recoil : 0.35) * Math.min(3, ai.burst || 0);   // recoil: follow-up shots get sloppier
   if (Math.hypot(b.vx, b.vy) > 60) sd *= 1.35;                  // shooting on the move
   if (G.time - b.lastHurt < 0.6) sd *= 1.6;                     // flinch after being hit
   if (t.dashT > 0 || t.z > 4) sd *= 1.3;                        // hard to follow a dash or a jump
   return sd;
 }
 
-// Aimbot shot: fires at where its crosshair is (which trails you by its reaction time), plus spread.
-// It never leads a moving target, so strafing, dashing and jumping make it miss.
+// Bot shot: aimbots fire at their crosshair, Arena Tag bots where their gun points (they may still be turning),
+// plus spread. Every bot, in every mode, misses like a real player.
 function botAimAngle(b) {
   const t = b.ai.target, ai = b.ai;
   if (!t) return b.angle;
@@ -964,7 +985,8 @@ function botAimAngle(b) {
   ai.lastShot = G.time;
   const sd = botSpread(b, t);
   b.shotSpread = sd;
-  b.aimHead = Math.random() < aimLevel().head;
+  b.aimHead = Math.random() < botAim(b).head;
+  if (!isSurvival()) return b.angle + randn() * sd;
   const ax = ai.ax != null ? ai.ax : t.x, ay = ai.ay != null ? ai.ay : t.y;
   return Math.atan2(ay - b.y, ax - b.x) + randn() * sd;
 }
@@ -1085,8 +1107,6 @@ function botThink(b) {
     }
   } else { ai.goal = null; ai.path = null; }
 
-  // aim noise
-  ai.noiseTarget = rand(-1, 1) * D.aimErr;
   // charged-shot decision
   if (best && ai.wantChargeT <= 0 && b.superCd <= 0 && Math.random() < D.charge * 0.25) {
     const dist = Math.sqrt(d2(b.x, b.y, best.x, best.y));
@@ -1138,13 +1158,11 @@ function botUpdate(b, dt) {
 
   if (isSurvival()) { aimbotUpdate(b, dt, mx, my, ml); return; }
 
-  // aim
-  ai.noise = lerp(ai.noise, ai.noiseTarget || 0, Math.min(1, dt * 4));
+  // aim: turn toward its crosshair, which trails the target like a real player's
   b.wantFire = false; b.wantCharge = false;
   let desired;
   if (t) {
-    const ax = t.x - t.vx * D.lag, ay = t.y - t.vy * D.lag;
-    desired = Math.atan2(ay - b.y, ax - b.x) + ai.noise;
+    desired = trackCrosshair(b, t, dt);
     ai.reaction -= dt;
     const err = Math.abs(angDiff(b.angle, desired));
     if (ai.wantChargeT > 0 && ai.reaction <= 0) {
@@ -1152,7 +1170,7 @@ function botUpdate(b, dt) {
       // keep holding until the aim is on target, then release
       if (ai.wantChargeT <= 0 && err > 0.1 && ai.chargeHold < 2) ai.wantChargeT = 0.05;
       b.wantCharge = ai.wantChargeT > 0;
-    } else if (ai.reaction <= 0 && err < 0.14 && t.spawnProt <= 0) b.wantFire = true;
+    } else if (ai.reaction <= 0 && err < 0.05 && t.spawnProt <= 0) b.wantFire = true;   // only fires once its gun is on the crosshair
     // dodge when hurt
     if (G.time - b.lastHurt < 0.05 && Math.random() < D.dash) {
       if (Math.random() < 0.35 && b.z <= 0) b.wantJump = true;
@@ -1175,15 +1193,7 @@ function aimbotUpdate(b, dt, mx, my, ml) {
   const sees = t && d2(b.x, b.y, t.x, t.y) < 1400 * 1400 && canSee(b, t);
   if (sees) {
     ai.target = t;
-    // its crosshair chases you with a delay (reaction time); when it first spots you it flicks roughly onto you
-    if (ai.ax == null || G.time - (ai.lastSeen || -9) > 0.5) {
-      const off = rand(30, 70) * (Math.random() < 0.5 ? -1 : 1);
-      ai.ax = t.x - Math.sin(b.angle) * off; ai.ay = t.y + Math.cos(b.angle) * off; ai.az = t.z;
-    }
-    const k = 1 - Math.exp(-dt / L.react);
-    ai.ax += (t.x - ai.ax) * k; ai.ay += (t.y - ai.ay) * k; ai.az += (t.z - ai.az) * k;
-    ai.lastSeen = G.time;
-    b.angle = Math.atan2(ai.ay - b.y, ai.ax - b.x) + Math.sin(G.time * 3.1 + (+b.id || 0) * 1.7) * L.wobble;
+    b.angle = trackCrosshair(b, t, dt);
     // a dash or jump can shake off a bot that is still locking on
     const evading = t.dashT > 0 || t.z > 4;
     if (evading && !ai.evadeSeen && ai.lock > 0 && ai.lock < L.lock && Math.random() < L.lockBreak) ai.lock = 0;

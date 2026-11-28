@@ -178,7 +178,7 @@
         <button class="mode-tile" data-play="1" style="--c:var(--cyan)">
           <div class="mt-icon"><svg viewBox="0 0 40 40"><circle cx="13" cy="20" r="7"/><circle cx="27" cy="20" r="7"/><path d="M4 34h32"/></svg></div>
           <small>VERSION 1</small><b>ARENA TAG</b>
-          <span>Team Tag, Free-for-All or Zone Control against bots.</span>
+          <span>Team Tag, Free-for-All or Zone Control against bots, solo or online with other players.</span>
           <em id="mt-best-1">—</em>
         </button>
         <button class="mode-tile" data-play="2" style="--c:var(--pink)">
@@ -197,7 +197,8 @@
           <div class="mt-icon"><svg viewBox="0 0 40 40"><circle cx="11" cy="20" r="6"/><circle cx="29" cy="20" r="6"/><path d="M17 20h6"/></svg></div>
           <small>ONLINE</small><b>PLAY WITH FRIENDS</b>
           <span>Your ID: <code id="online-id">LZ-0000-0000</code></span>
-          <button class="btn primary" id="host-btn">HOST A LOBBY</button>
+          <button class="btn primary" id="quick-btn">QUICK MATCH</button>
+          <button class="btn" id="host-btn">HOST A LOBBY</button>
           <div class="join-row">
             <input id="join-code" maxlength="14" placeholder="FRIEND'S ID" spellcheck="false" autocomplete="off">
             <button class="btn" id="join-btn">JOIN</button>
@@ -400,6 +401,11 @@
     <div class="deploy-wrap">
       <div class="deploy-row">
         <button id="deploy" class="deploy"><span>DEPLOY</span><i></i></button>
+        <div class="online-pick v1-only">
+          <button class="btn primary" id="setup-quick">QUICK MATCH ONLINE</button>
+          <button class="btn" id="setup-host">HOST WITH FRIENDS</button>
+          <small id="setup-online-status">Play this setup online. Other players join and take over bots.</small>
+        </div>
       </div>
       <div class="controls-hint">
         <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> MOVE</span>
