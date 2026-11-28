@@ -13,6 +13,7 @@ const angDiff = (a, b) => { let d = b - a; while (d > Math.PI) d -= TAU; while (
 
 const CFG = {
   PR: 16, SPEED: 250, ACCEL: 14,
+  PLAYER_BEAM_R: 8,                                     // real players' lasers are thicker: this much extra hit radius (px) on bodies, half on heads. Bots don't get it
   DASH_SPEED: 980, DASH_TIME: 0.14, DASH_CD: 2.2,
   JUMP_V: 560, GRAVITY: 1500, AIR_CONTROL: 0.3,     // big jump: ~105 px (2.6 m) high, ~0.75 s in the air
   FIRE_INT: 0.17, RAPID_INT: 0.085, DMG: 25,
@@ -457,16 +458,18 @@ function audioFor(x, y) {
 
 /* ---------------------------- lasers ---------------------------- */
 // Top-down: a beam is a headshot when it passes through the operator's core.
-function isHead(ox, oy, dx, dy, p) { return Math.abs((p.x - ox) * dy - (p.y - oy) * dx) <= SURV.HEAD_R; }
+function isHead(ox, oy, dx, dy, p, thick = 0) { return Math.abs((p.x - ox) * dy - (p.y - oy) * dx) <= SURV.HEAD_R + thick * 0.5; }
 
 // First person: beams also travel vertically. z = z0 + k * t, where t is distance along the floor.
 // Operators are a body cylinder (floor to BODY_TOP) with a head sphere on top.
-function hitPlayer3D(ox, oy, dx, dy, zs, k, p) {
+// thick: extra beam radius (a real player's thicker laser): widens the body by that much and the head by half
+function hitPlayer3D(ox, oy, dx, dy, zs, k, p, thick = 0) {
   let best = null;
   zs -= p.z || 0; // work in the target's frame so jumping lifts the whole hitbox
   // head sphere
   const fx = ox - p.x, fy = oy - p.y, fz = zs - V3.HEAD_Z;
-  const A = 1 + k * k, B = 2 * (fx * dx + fy * dy + fz * k), C = fx * fx + fy * fy + fz * fz - V3.HEAD_R * V3.HEAD_R;
+  const hr = V3.HEAD_R + thick * 0.5;
+  const A = 1 + k * k, B = 2 * (fx * dx + fy * dy + fz * k), C = fx * fx + fy * fy + fz * fz - hr * hr;
   let disc = B * B - 4 * A * C;
   if (disc >= 0) {
     const s = Math.sqrt(disc);
@@ -475,16 +478,17 @@ function hitPlayer3D(ox, oy, dx, dy, zs, k, p) {
     if (t >= 0) best = { t, head: true };
   }
   // body cylinder
-  const b = fx * dx + fy * dy, c = fx * fx + fy * fy - p.r * p.r;
+  const br = p.r + thick, top = V3.BODY_TOP + thick, bot = -thick;
+  const b = fx * dx + fy * dy, c = fx * fx + fy * fy - br * br;
   disc = b * b - c;
   if (disc >= 0) {
     const s = Math.sqrt(disc), tIn = -b - s, tOut = -b + s;
     if (tOut >= 0) {
       const t0 = Math.max(0, tIn), z0 = zs + k * t0;
       let t = -1;
-      if (z0 >= 0 && z0 <= V3.BODY_TOP) t = t0;
-      else if (z0 > V3.BODY_TOP && k < 0) { const tc = (V3.BODY_TOP - zs) / k; if (tc >= t0 && tc <= tOut) t = tc; }
-      else if (z0 < 0 && k > 0) { const tc = -zs / k; if (tc >= t0 && tc <= tOut) t = tc; }
+      if (z0 >= bot && z0 <= top) t = t0;
+      else if (z0 > top && k < 0) { const tc = (top - zs) / k; if (tc >= t0 && tc <= tOut) t = tc; }
+      else if (z0 < bot && k > 0) { const tc = (bot - zs) / k; if (tc >= t0 && tc <= tOut) t = tc; }
       if (t >= 0 && (!best || t < best.t)) best = { t, head: false };
     }
   }
@@ -496,6 +500,7 @@ function traceBeam(shooter, ox, oy, ang, pierce, rico, vert) {
   let remaining = CFG.BEAM_LEN, bounces = 0;
   const maxBounce = rico ? 4 : 3;
   const segs = [], hits = [], hitSet = new Set(), bouncePts = [];
+  const thick = shooter && !shooter.isBot ? CFG.PLAYER_BEAM_R : 0;   // real players shoot thicker lasers
   const k = vert ? vert.k : 0;
   let zs = vert ? vert.z : 40;
   const seg = (ex, ey, t) => segs.push([ox, oy, ex, ey, zs, zs + k * t]);
@@ -514,8 +519,8 @@ function traceBeam(shooter, ox, oy, ang, pierce, rico, vert) {
     for (const p of G.players) {
       if (!p.alive || !isEnemy(shooter, p) || hitSet.has(p)) continue;
       let t, head;
-      if (vert) { const r = hitPlayer3D(ox, oy, dx, dy, zs, k, p); if (!r) continue; t = r.t; head = r.head; }
-      else { t = rayCircle(ox, oy, dx, dy, p.x, p.y, p.r + 1); head = isHead(ox, oy, dx, dy, p); }
+      if (vert) { const r = hitPlayer3D(ox, oy, dx, dy, zs, k, p, thick); if (!r) continue; t = r.t; head = r.head; }
+      else { t = rayCircle(ox, oy, dx, dy, p.x, p.y, p.r + 1 + thick); head = isHead(ox, oy, dx, dy, p, thick); }
       if (t < 0 || t >= best) continue;
       if (pierce) { hitSet.add(p); hits.push({ p, x: ox + dx * t, y: oy + dy * t, z: zs + k * t, bounces, head }); }
       else if (t < nearestT) { nearestT = t; nearestP = p; nearestHead = head; }
@@ -613,7 +618,8 @@ function fireBeam(p, charged, chargeAmt, angOverride) {
 function beamFx(p, res, charged, chargeAmt) {
   const s0 = res.segs[0];
   const color = p.color;
-  const width = charged ? 4 + chargeAmt * 6 : 2.4;
+  // real players' lasers look thicker too (they also hit a wider area, see traceBeam)
+  const width = (charged ? 4 + chargeAmt * 6 : 2.4) * (p.isBot ? 1 : 1.7);
   G.beams.push({ segs: res.segs, color, width, life: charged ? 0.4 : 0.14, max: charged ? 0.4 : 0.14, charged, shooter: p });
   // in first person your own muzzle flash is drawn on the weapon model instead
   if (!(p === G.human && G.view === 'fps' && !G.attract)) glowPuff(s0[0], s0[1], color, charged ? 60 : 30, 0.12, s0[4]);
