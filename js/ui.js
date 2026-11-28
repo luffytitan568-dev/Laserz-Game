@@ -463,14 +463,51 @@ async function joinFromInput() {
   Sound.init(); Sound.sfx.uiSelect();
   const code = $('join-code').value;
   setOnlineStatus('Connecting to ' + (Net.normalizeCode(code) || code) + '…');
-  try { await Net.join(code, Object.assign({}, Profile.current, { weapon: setup.weapon })); setOnlineStatus(''); openLobby(); }
+  try { await Net.join(code, Object.assign({}, Profile.current, { weapon: setup.weapon })); setOnlineStatus(''); if (!Net.inMatch) openLobby(); }
   catch (e) { setOnlineStatus(e.message, 'error'); }
 }
+
+/* Online Arena Tag: Quick Match finds a public game (or starts one with bots), Host With Friends opens a lobby
+   with your setup. Other players can join a running match: they take over a bot. */
+const ARENA_MODES = ['tdm', 'ffa', 'zone'];
+function onlinePrefs() {
+  return { mode: ARENA_MODES.includes(setup.mode) ? setup.mode : 'tdm', map: setup.map, minutes: setup.minutes, diff: setup.diff === 'insane' ? 'elite' : setup.diff };
+}
+let quickBusy = false;
+async function quickMatch(say) {
+  if (quickBusy) return;
+  quickBusy = true;
+  Sound.init(); Sound.sfx.uiSelect();
+  try {
+    const r = await Net.quickMatch(Object.assign({}, Profile.current, { weapon: setup.weapon }), onlinePrefs(), msg => say(msg));
+    say('');
+    if (r.joined && !Net.inMatch) openLobby();
+  } catch (e) { say(e.message, 'error'); }
+  quickBusy = false;
+}
+$('quick-btn').addEventListener('click', () => quickMatch(setOnlineStatus));
+function setupOnlineStatus(msg, kind) {
+  const el = $('setup-online-status');
+  el.textContent = msg || 'Play this setup online. Other players join and take over bots.';
+  el.className = kind || '';
+}
+$('setup-quick').addEventListener('click', () => quickMatch(setupOnlineStatus));
+$('setup-host').addEventListener('click', async () => {
+  Sound.init(); Sound.sfx.uiSelect();
+  setupOnlineStatus('Opening a lobby…');
+  const settings = Object.assign(onlinePrefs(), { bots: clamp(setup.players - 1, 0, 10) });
+  try { await Net.host(Object.assign({}, Profile.current, { weapon: setup.weapon }), { settings }); setupOnlineStatus(''); openLobby(); }
+  catch (e) { setupOnlineStatus(e.message, 'error'); }
+});
+// someone joined a running match (took over a bot) or left it (a bot took over)
+G.on('netjoin', p => { if (!G.attract) toast(`${p.name} JOINED THE MATCH`); });
+G.on('netleave', (p, was) => { if (!G.attract) toast(`${was} LEFT · ${p.name} (BOT) TOOK OVER`); });
 $('join-btn').addEventListener('click', joinFromInput);
 $('join-code').addEventListener('keydown', e => { if (e.code === 'Enter') { e.stopPropagation(); joinFromInput(); } });
 
 function openLobby() {
   if (!Net.lobby) { goDashboard(); return; }
+  if (Net.inMatch && G.net) return;   // already in the match
   show('lobby');
   renderLobby();
   restartAttract();
@@ -480,9 +517,12 @@ function renderLobby() {
   if (!L) return;
   const host = Net.role === 'host';
   const st = L.settings;
-  $('lb-code').textContent = L.hostId;
-  $('lb-help').innerHTML = host
-    ? 'Friends join from their dashboard: <b>ONLINE → JOIN</b>, then they type this ID.'
+  $('lb-code').textContent = L.public ? 'PUBLIC MATCH' : L.hostId;
+  $('lb-copy').classList.toggle('hidden', !!L.public);
+  $('lb-help').innerHTML = L.public
+    ? 'A public Arena Tag game. Anyone who presses <b>QUICK MATCH</b> can join, even mid-match: they take over a bot.'
+    : host
+    ? 'Friends join from their dashboard: <b>ONLINE → JOIN</b>, then they type this ID. They can join mid-match too and take over a bot.'
     : 'You are in <b>' + esc(L.players.find(p => p.host) ? L.players.find(p => p.host).name : 'the host') + '</b>\'s lobby. The host picks the settings and starts the match.';
   $('lb-count').textContent = `${L.players.length} / 12`;
   $('lb-status').textContent = Net.status === 'online' ? 'CONNECTED' : Net.status.toUpperCase();
@@ -726,7 +766,7 @@ function hudInit() {
   $('v-name').textContent = G.human.name;
   $('v-name').style.color = G.human.color;
   $('countdown').classList.remove('hidden');
-  $('cd-num').textContent = '3'; $('cd-sub').textContent = rush ? `${G.map.name} · TAG AS MANY AS YOU CAN` : surv ? `${G.map.name} · ONE LIFE · AIMBOTS NEVER MISS` : `${G.map.name} · ${MODES[m].name}`;
+  $('cd-num').textContent = '3'; $('cd-sub').textContent = rush ? `${G.map.name} · TAG AS MANY AS YOU CAN` : surv ? `${G.map.name} · 3 LIVES · ${aimLevel().name} AIMBOTS` : `${G.map.name} · ${MODES[m].name}`;
   popCount();
   Sound.sfx.beep(false);
 }

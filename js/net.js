@@ -7,11 +7,17 @@
  *  position, aim and trigger to the host about 30 times a second. The host
  *  sends everyone a snapshot about 20 times a second, together with the
  *  events (shots, hits, tags, power-ups) for guests to replay.
+ *
+ *  Players can join a match that's already running: they take over a bot's
+ *  slot, and a bot takes the slot back if they leave. Quick Match looks for a
+ *  public Arena Tag game on a few well-known IDs (laserz-pub-0, -1, ...) and,
+ *  if none has room, hosts one with bots that other players can drop into.
  * ===================================================================== */
 const Net = (() => {
   const PREFIX = 'laserz-';
   const SNAP_INT = 1 / 20, INPUT_INT = 1 / 30;
   const MAX_PLAYERS = 12;
+  const PUBLIC_PREFIX = 'laserz-pub-', PUBLIC_SLOTS = 6, PUBLIC_SIZE = 8;
   const api = {
     role: null,            // 'host' | 'guest' | null
     peer: null,
@@ -25,7 +31,7 @@ const Net = (() => {
   };
   const conns = new Map();   // host: peer id -> DataConnection
   let hostConn = null;       // guest: connection to the host
-  let snapT = 0, inputT = 0, lastInputAt = new Map();
+  let snapT = 0, inputT = 0, lastInputAt = new Map(), lateJoin = false;
 
   const available = () => typeof Peer !== 'undefined';
   api.available = available;
@@ -58,13 +64,16 @@ const Net = (() => {
   function broadcast(msg) { for (const c of conns.values()) send(c, msg); }
 
   /* ---------- hosting ---------- */
-  api.host = (profile) => new Promise((resolve, reject) => {
+  // opts.publicSlot: host a public Quick Match game on that slot instead of on your own ID
+  // opts.settings: starting lobby settings
+  api.host = (profile, opts = {}) => new Promise((resolve, reject) => {
     if (!available()) return reject(new Error('Online play could not load (PeerJS missing).'));
     api.leave(true);
     api.role = 'host';
     api.hostCode = profile.id;
     setStatus('connecting');
-    const peer = new Peer(peerIdFor(profile.id), peerOptions());
+    const pub = opts.publicSlot != null;
+    const peer = new Peer(pub ? PUBLIC_PREFIX + opts.publicSlot : peerIdFor(profile.id), peerOptions());
     api.peer = peer;
     let settled = false;
     peer.on('open', id => {
@@ -72,7 +81,8 @@ const Net = (() => {
       api.lobby = {
         hostId: profile.id,
         players: [{ pid: id, name: profile.name, gid: profile.id, team: 0, host: true, avatar: profile.picture || '', weapon: profile.weapon || 'rifle' }],
-        settings: { mode: 'tdm', map: 'foundry', minutes: 5, bots: 4, diff: 'veteran' },
+        settings: Object.assign({ mode: 'tdm', map: 'foundry', minutes: 5, bots: 4, diff: 'veteran' }, opts.settings || {}),
+        public: pub,
       };
       setStatus('online');
       settled = true;
@@ -87,11 +97,11 @@ const Net = (() => {
     peer.on('disconnected', () => { if (api.role === 'host') { setStatus('reconnecting'); try { peer.reconnect(); } catch (e) { /* gone */ } } });
     peer.on('error', err => {
       const msg = err.type === 'unavailable-id'
-        ? 'Your ID is already hosting in another tab or window.'
+        ? (pub ? 'slot taken' : 'Your ID is already hosting in another tab or window.')
         : err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error'
           ? 'Could not reach the matchmaking server. Check your internet connection.'
           : 'Online error: ' + (err.type || err.message);
-      if (!settled) { settled = true; api.leave(true); reject(new Error(msg)); }
+      if (!settled) { settled = true; api.leave(true); const e = new Error(msg); e.code = err.type; reject(e); }
       else api.onError(msg);
     });
   });
@@ -99,7 +109,7 @@ const Net = (() => {
   function hostReceive(conn, msg) {
     if (!msg || typeof msg !== 'object') return;
     if (msg.t === 'hello') {
-      if (api.inMatch) { send(conn, { t: 'deny', reason: 'A match is already running. Try again when it ends.' }); setTimeout(() => conn.close(), 300); return; }
+      if (api.inMatch) { joinRunningMatch(conn, msg); return; }
       if (api.lobby.players.length >= MAX_PLAYERS) { send(conn, { t: 'deny', reason: 'The lobby is full.' }); setTimeout(() => conn.close(), 300); return; }
       conns.set(conn.peer, conn);
       const teams = [0, 1].map(t => api.lobby.players.filter(p => p.team === t).length);
@@ -129,9 +139,9 @@ const Net = (() => {
     api.lobby.players = api.lobby.players.filter(p => p.pid !== pid);
     if (api.inMatch && G.players) {
       const p = G.players.find(q => q.pid === pid);
-      if (p) { p.left = true; p.alive = false; p.respawnT = Infinity; p.remote = true; }
+      if (p) botTakesOver(p);
     }
-    if (gone) api.onError(`${gone.name} left the lobby.`);
+    if (gone) api.onError(`${gone.name} left ${api.inMatch ? 'the match. A bot took their place' : 'the lobby'}.`);
     pushLobby();
   }
 
@@ -173,6 +183,7 @@ const Net = (() => {
     }
     roster.forEach((r, i) => { r.color = teams ? TEAM_COLORS[r.team] : FFA_COLORS[i % FFA_COLORS.length]; });
     const cfg = { mode: st.mode, map: st.map, minutes: st.minutes, diff: st.diff };
+    api.cfg = cfg;
     roster.forEach((r, i) => {
       if (r.kind === 'remote') send(conns.get(r.pid), { t: 'start', cfg, roster, me: i });
     });
@@ -189,6 +200,50 @@ const Net = (() => {
     api.inMatch = false;
     if (api.role === 'host') pushLobby();
   };
+
+  /* ---------- joining a match that's already running ---------- */
+  const guestProfile = msg => ({
+    name: String(msg.name || 'GUEST').slice(0, 12).toUpperCase(), gid: normalizeCode(msg.gid) || '',
+    avatar: typeof msg.avatar === 'string' && msg.avatar.startsWith('https://') ? msg.avatar : '',
+    weapon: msg.weapon === 'pistol' ? 'pistol' : 'rifle',
+  });
+  // the roster as it is right now (same order as when the match started)
+  function currentRoster() {
+    return G.byId.map(p => ({
+      name: p.name, gid: p.gid || '', pid: p.pid || '', team: p.team, weapon: p.weapon, color: p.color,
+      kind: p === G.human ? 'host' : p.remote ? 'remote' : 'bot',
+    }));
+  }
+  // the newcomer takes over a bot, on the team with fewer real players
+  function joinRunningMatch(conn, msg) {
+    const bots = G.byId ? G.byId.filter(p => p.isBot && !p.remote) : [];
+    if (!bots.length) { send(conn, { t: 'deny', reason: 'This match has no free spot. Try again when it ends.' }); setTimeout(() => conn.close(), 300); return; }
+    const humans = t => G.byId.filter(p => !p.isBot && p.team === t).length;
+    const teams = G.cfg.mode !== 'ffa';
+    bots.sort((a, b) => (teams ? humans(a.team) - humans(b.team) : 0) || a.tags - b.tags);
+    const p = bots[0], g = guestProfile(msg);
+    p.isBot = false; p.ai = null; p.remote = true; p.left = false;
+    p.pid = conn.peer; p.gid = g.gid; p.name = g.name; p.weapon = g.weapon;
+    p.tags = p.deaths = p.assists = p.shots = p.hitsLanded = p.streak = p.bestStreak = p.headshots = 0; p.zoneTime = 0;
+    p.wantFire = p.wantCharge = false;
+    spawnPlayer(p, false);
+    conns.set(conn.peer, conn);
+    api.lobby.players = api.lobby.players.filter(q => q.pid !== conn.peer);
+    api.lobby.players.push({ pid: conn.peer, name: g.name, gid: g.gid, team: teams ? p.team : 0, host: false, avatar: g.avatar, weapon: g.weapon });
+    broadcast({ t: 'lobby', lobby: api.lobby });
+    send(conn, { t: 'start', cfg: api.cfg, roster: currentRoster(), me: p.id, late: true });
+    netEvent({ k: 'who', i: p.id, name: p.name, gid: p.gid, bot: 0 });
+    G.emit('netjoin', p);
+  }
+  // a player left mid-match: a bot takes their slot so the teams stay even
+  function botTakesOver(p) {
+    const used = new Set(G.players.map(q => q.name));
+    const name = BOT_NAMES.find(n => !used.has(n)) || pick(BOT_NAMES);
+    const tmp = makePlayer(name, p.team, p.color, true, G.cfg.diff);
+    p.isBot = true; p.remote = false; p.left = false; p.ai = tmp.ai; p.diff = tmp.diff;
+    p.pid = ''; p.gid = ''; p.name = name; p.wantFire = p.wantCharge = false;
+    netEvent({ k: 'who', i: p.id, name, gid: '', bot: 1 });
+  }
 
   function applyGuestInput(pid, m) {
     const p = G.players && G.players.find(q => q.pid === pid);
@@ -241,48 +296,73 @@ const Net = (() => {
   };
 
   /* ---------- joining ---------- */
-  api.join = (code, profile) => new Promise((resolve, reject) => {
-    if (!available()) return reject(new Error('Online play could not load (PeerJS missing).'));
+  api.join = (code, profile) => {
+    if (!available()) return Promise.reject(new Error('Online play could not load (PeerJS missing).'));
     const norm = normalizeCode(code);
-    if (!norm) return reject(new Error('That does not look like a player ID. It should look like LZ-7K3F-Q92D.'));
-    if (norm === profile.id) return reject(new Error('That is your own ID. Ask a friend for theirs, or host a lobby.'));
+    if (!norm) return Promise.reject(new Error('That does not look like a player ID. It should look like LZ-7K3F-Q92D.'));
+    if (norm === profile.id) return Promise.reject(new Error('That is your own ID. Ask a friend for theirs, or host a lobby.'));
+    return joinPeerId(peerIdFor(norm), norm, profile, 15000);
+  };
+  // err.code: 'missing' (nobody there), 'deny' (full / refused), 'timeout', 'net' (can't reach the server)
+  const joinPeerId = (target, label, profile, wait) => new Promise((resolve, reject) => {
     api.leave(true);
     api.role = 'guest';
-    api.hostCode = norm;
+    api.hostCode = label;
     setStatus('connecting');
     const peer = new Peer(undefined, peerOptions());
     api.peer = peer;
     let settled = false;
-    const fail = (msg) => { if (settled) { api.onError(msg); return; } settled = true; api.leave(true); reject(new Error(msg)); };
-    const timer = setTimeout(() => fail('No answer from that ID. Make sure your friend is hosting a lobby.'), 15000);
+    const fail = (msg, code) => { if (settled) { api.onError(msg); return; } settled = true; api.leave(true); const e = new Error(msg); e.code = code; reject(e); };
+    const timer = setTimeout(() => fail('No answer from that ID. Make sure your friend is hosting a lobby.', 'timeout'), wait);
     peer.on('open', id => {
       api.myPid = id;
-      const conn = peer.connect(peerIdFor(norm), { serialization: 'json', reliable: true });
+      const conn = peer.connect(target, { serialization: 'json', reliable: true });
       hostConn = conn;
       conn.on('open', () => send(conn, { t: 'hello', name: profile.name, gid: profile.id, avatar: profile.picture || '', weapon: profile.weapon || 'rifle' }));
       conn.on('data', msg => {
-        if (msg && msg.t === 'deny') { clearTimeout(timer); fail(msg.reason || 'The host refused the connection.'); return; }
-        if (msg && msg.t === 'lobby' && !settled) { settled = true; clearTimeout(timer); setStatus('online'); resolve(msg.lobby); }
+        if (msg && msg.t === 'deny') { clearTimeout(timer); fail(msg.reason || 'The host refused the connection.', 'deny'); return; }
+        if (msg && (msg.t === 'lobby' || msg.t === 'start') && !settled) { settled = true; clearTimeout(timer); setStatus('online'); if (msg.t === 'lobby') api.lobby = msg.lobby; resolve(api.lobby); }
         guestReceive(msg);
       });
       conn.on('close', () => {
         clearTimeout(timer);
-        if (!settled) { fail('Could not join that lobby.'); return; }
+        if (!settled) { fail('Could not join that lobby.', 'deny'); return; }
         if (api.role === 'guest') { const was = api.inMatch; api.leave(true); api.onClosed(was ? 'The host left the match.' : 'The host closed the lobby.'); }
       });
     });
     peer.on('error', err => {
       clearTimeout(timer);
-      if (err.type === 'peer-unavailable') fail(`No lobby found for ${norm}. Check the ID and make sure your friend is hosting.`);
-      else if (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error') fail('Could not reach the matchmaking server. Check your internet connection.');
-      else fail('Online error: ' + (err.type || err.message));
+      if (err.type === 'peer-unavailable') fail(`No lobby found for ${label}. Check the ID and make sure your friend is hosting.`, 'missing');
+      else if (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error') fail('Could not reach the matchmaking server. Check your internet connection.', 'net');
+      else fail('Online error: ' + (err.type || err.message), 'net');
     });
   });
+
+  /* ---------- Quick Match ---------- */
+  // Join the first public Arena Tag game with room, or host a new one (with bots) that others can drop into.
+  // onProgress(text) reports what it's doing. Resolves { joined: true } or { hosted: true }.
+  api.quickMatch = async (profile, prefs, onProgress = () => {}) => {
+    if (!available()) throw new Error('Online play could not load (PeerJS missing).');
+    for (let i = 0; i < PUBLIC_SLOTS; i++) {
+      onProgress(`Looking for a match… (${i + 1}/${PUBLIC_SLOTS})`);
+      try { await joinPeerId(PUBLIC_PREFIX + i, 'PUBLIC MATCH', profile, 9000); return { joined: true }; }
+      catch (e) { if (e.code === 'net') throw e; }   // nobody there, full or no answer: try the next one
+    }
+    for (let i = 0; i < PUBLIC_SLOTS; i++) {
+      onProgress('No open match found. Starting one with bots…');
+      try {
+        await api.host(profile, { publicSlot: i, settings: Object.assign({}, prefs, { bots: PUBLIC_SIZE - 1 }) });
+        api.startMatch();
+        return { hosted: true };
+      } catch (e) { if (e.code !== 'unavailable-id') throw e; }
+    }
+    throw new Error('Every public match is busy right now. Try again in a minute, or host a lobby for friends.');
+  };
 
   function guestReceive(msg) {
     if (!msg || typeof msg !== 'object') return;
     if (msg.t === 'lobby') { api.lobby = msg.lobby; api.onLobby(api.lobby); }
-    else if (msg.t === 'start') { api.inMatch = true; inputT = 0; api.onStart(msg.cfg, msg.roster, msg.me); }
+    else if (msg.t === 'start') { api.inMatch = true; inputT = 0; lateJoin = !!msg.late; api.onStart(msg.cfg, msg.roster, msg.me); }
     else if (msg.t === 'snap' && api.inMatch && G.net && G.net.role === 'guest') applySnapshot(msg);
   }
 
@@ -290,7 +370,10 @@ const Net = (() => {
     const prevState = G.state;
     if (G.state !== 'over' && G.state !== 'paused') G.state = s.st === 'over' ? G.state : s.st;
     G.countdown = s.cd; G.timeLeft = s.tl; G.teamScore = s.ts; G.zoneOwner = s.zo; G.zoneContested = !!s.zc;
-    if (prevState === 'countdown' && G.state === 'playing') G.matchTime = s.mt;
+    if (prevState === 'countdown' && G.state === 'playing') {
+      G.matchTime = s.mt;
+      if (lateJoin) { lateJoin = false; G.emit('go'); }   // joined mid-match: skip the countdown
+    }
     const padTypes = Object.keys(POWERS);
     s.pads.forEach((q, i) => { const pad = G.pads[i]; if (pad) { pad.active = !!q[0]; pad.type = padTypes[q[1]] || pad.type; } });
     for (const a of s.ps) {
@@ -353,6 +436,14 @@ const Net = (() => {
       case 'go': G.emit('go'); break;
       case 'zone': G.emit('zone', e.o, !!e.c); break;
       case 'over': endMatch(); break;
+      case 'who': {
+        // someone joined mid-match (took over a bot) or left (a bot took over)
+        const p = P(e.i); if (!p || p === G.human) return;
+        const was = p.name;
+        p.name = e.name; p.gid = e.gid; p.isBot = !!e.bot;
+        G.emit(e.bot ? 'netleave' : 'netjoin', p, was);
+        break;
+      }
     }
   }
 
@@ -395,7 +486,7 @@ const Net = (() => {
     if (hostConn) { try { hostConn.close(); } catch (e) { /* closed */ } }
     hostConn = null;
     if (api.peer) { try { api.peer.destroy(); } catch (e) { /* gone */ } }
-    api.peer = null; api.role = null; api.lobby = null; api.inMatch = false; api.myPid = null;
+    api.peer = null; api.role = null; api.lobby = null; api.inMatch = false; api.myPid = null; lateJoin = false;
     lastInputAt.clear();
     if (!quiet) setStatus('offline'); else api.status = 'offline';
   };

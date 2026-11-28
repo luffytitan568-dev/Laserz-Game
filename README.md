@@ -58,9 +58,9 @@ Pick the level on the setup screen. New players start on **Noob**.
 
 | Level | Reaction | Lock-on | Shots that hit you (standing still / strafing / strafing and jumping) | Aimed at the head | Time between shots | Dash or jump breaks a lock |
 | --- | --- | --- | --- | --- | --- | --- |
-| **Noob**: for beginners learning the game | 0.45 s | 1.0 s | about 28% / 15% / 16% | 5% | 0.7 s | 80% |
-| **Pro**: a fair fight | 0.3 s | 0.6 s | about 38% / 21% / 13% | 15% | 0.5 s | 50% |
-| **Elite**: for experts | 0.2 s | 0.45 s | about 55% / 24% / 20% | 25% | 0.4 s | 30% |
+| **Noob**: for beginners learning the game | 0.4 s | 1.0 s | about 29% / 16% / 12% | 5% | 0.7 s | 80% |
+| **Pro**: a fair fight | 0.27 s | 0.6 s | about 47% / 30% / 19% | 15% | 0.5 s | 50% |
+| **Elite**: for experts | 0.18 s | 0.45 s | about 66% / 22% / 25% | 25% | 0.4 s | 30% |
 
 The hit rates were measured in simulated Lone Wolf matches.
 
@@ -171,15 +171,27 @@ The game captures your mouse (pointer lock) so the crosshair can follow it. The 
 
 ## Online play
 
-1. One player clicks **HOST A LOBBY** on the dashboard and shares the **Lobby ID** shown (their player ID).
+Arena Tag (Team Tag, Free-for-All, Zone Control) can be played online with other people and bots together.
+
+**Quick Match** (dashboard, or **QUICK MATCH ONLINE** on the Arena Tag setup screen):
+
+- **If there's an open public game:** you join it, even mid-match, and take over one of its bots.
+- **If there isn't:** you start a public game right away with 7 bots, using the mode, arena, skill and length from your Arena Tag setup. Anyone else who presses Quick Match drops into your game in place of a bot.
+
+**With friends:**
+
+1. One player clicks **HOST A LOBBY** on the dashboard, or **HOST WITH FRIENDS** on the Arena Tag setup screen to use that setup. They share the **Lobby ID** shown (their player ID).
 2. Friends type that ID into **JOIN**. Dashes, spaces and capitals don't matter.
-3. The host picks the mode (Team Tag, Free-for-All or Zone Control), arena, length and bots to fill, can swap players between teams, and presses **START MATCH**. Up to 12 operators can play.
+3. The host picks the mode, arena, length, bot skill and bots to fill, can swap players between teams, and presses **START MATCH**. Up to 12 operators can play.
+
+**Joining a running match:** a player who joins after the match has started takes over a bot, on the team with fewer real players. If they leave, a bot takes their place again, so the teams stay even. A match with no bots left is full until it ends.
 
 How it works:
 
 - **Direct connections:** players connect peer to peer over WebRTC using [PeerJS](https://peerjs.com), included in `vendor/peerjs/`. You don't need your own server.
 - **Matchmaking:** by default, players find each other through the free public PeerJS server.
 - **Running your own matchmaking server:** to use your own, run `npm i peer && npx peerjs --port 9000` and set `peer` in `js/config.js`. For a quick test you can also add `?peer=host:port/` to the URL.
+- **Public games:** Quick Match uses a few fixed public lobby IDs (`laserz-pub-0` to `laserz-pub-5`) on the matchmaking server, so there's no game server to run.
 - **Who runs the match:** the host's browser runs the match, bots included. Guests send their movement and trigger about 30 times a second and get the match state about 20 times a second.
 
 Limits:
@@ -206,6 +218,7 @@ Your player ID comes from your Google account, so it's the same on every device 
 - **Magazines, a knife, super charge, dash and a big jump**, all on rebindable keys.
 - **Power-ups:** Rapid Fire, Overshield, Ricochet and Haste crystals. Every crystal also restores your vest and ammo and readies super charge.
 - **Bots** find their way around walls, strafe, dodge (with dashes and jumps), grab power-ups and fight over the zone. There are 4 skill levels.
+- **Bots aim like real players** in every mode. Their crosshair trails a moving target by their reaction time, and every shot has some spread, so keep moving. Against a player standing still / strafing, Arena Tag bots hit about 22% / 18% (Rookie), 31% / 19% (Veteran), 34% / 27% (Elite) and 38% / 23% (Insane). The settings live in `DIFF` at the top of `js/game.js`.
 - **Announcer and HUD:** multi-tags, streaks, Bank Shot, Revenge and more; heat, ammo and ability gauges; kill feed; radar; hit markers.
 - **Sound:** all effects and the music are synthesized live with WebAudio.
 
