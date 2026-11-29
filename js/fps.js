@@ -1081,7 +1081,7 @@ const FPS = (() => {
   function makeSlashMesh(s) {
     const g = new THREE.Group();
     g.position.set(s.x, 0, s.y); g.rotation.y = -s.a;
-    const tilt = new THREE.Group(); tilt.position.set(70, 52, 0); tilt.rotation.x = 0.45;   // a diagonal cut, starting just ahead of the slasher
+    const tilt = new THREE.Group(); tilt.position.set(70, 52, 0); tilt.rotation.x = s.tilt != null ? s.tilt : 0.45;   // a diagonal cut, starting just ahead of the slasher
     const glow = new THREE.Mesh(unitX(1, 220), addMat(0x9b4dff, 0.5)); glow.material.side = THREE.DoubleSide;
     const gap = new THREE.Mesh(unitX(1, 34), new THREE.MeshBasicMaterial({ color: 0x05030a, transparent: true, opacity: 0.9, side: THREE.DoubleSide }));
     const core = new THREE.Mesh(unitX(1, 7), addMat(0xffffff, 1)); core.material.side = THREE.DoubleSide;

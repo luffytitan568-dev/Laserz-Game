@@ -161,7 +161,7 @@ Each weapon (VK-47, P9 and knife) can wear a skin, picked separately in **SKINS*
 
 | Skin | Look | Effect |
 | --- | --- | --- |
-| **VOID** | black faceted metal with glowing purple edges. The rifle has the "Void Requiem" void-eye ring, curved blade stock and spikes; the pistol has a glowing slot; the knife has a big glowing violet blade | each VOID weapon turns the super charge key (`C`) into a special move (below) |
+| **VOID** | black faceted metal with glowing purple edges. The rifle has the "Void Requiem" void-eye ring, curved blade stock and spikes; the pistol has a glowing slot; the knife has a big glowing violet blade | VOID VK-47 and P9 hold **35 rounds** and fire **4 shots per click**. Each VOID weapon also turns the super charge key (`C`) into a special move (below) |
 
 VOID special moves:
 
@@ -169,7 +169,7 @@ VOID special moves:
 | --- | --- | --- | --- |
 | **VK-47** | **Void** | your super charge opens a void where it lands. For about 2 s it sucks in enemies within **20 m**, pulling hard, and deals 80 damage per second. Tags show **VOIDED** | 4 s |
 | **P9** | **Gravity Crush** | press `C` with the pistol out: every enemy within **20 m** is pinned to the floor for **4 s**. They can't move, jump or dash, though they can still aim and shoot. A purple dome bursts out and pinned players get crushed down with a spinning ring at their feet. If you're pinned, the screen turns purple and shows **GRAVITY LOCKED** | 15 s |
-| **Knife** | **Void Slash** | press `C` with the knife out to slice the whole map in the direction you face. A diagonal void cut flashes across the arena, through walls, which take no damage. **Every enemy** takes 40 damage, and anyone on the cut line takes 80. Tags show **SLICED** | 15 s |
+| **Knife** | **Void Slash** | the VOID knife has **no normal slashes**, only this move. Press `C` with the knife out to send **4 void cuts** in a fan across the whole map. They go through walls, which take no damage. **Every enemy** takes 20 damage, and anyone on one of the cut lines takes 70 (it doesn't stack). Tags show **SLICED**. The ammo panel shows its reload | 2.5 s |
 
 When any VOID move goes off, the whole 3D view flashes inverted, then drains to **black and white** for about a second before the colour bleeds back. The ability box on the HUD shows which move `C` will do right now. All the numbers are in `SKINS.void` at the top of `js/game.js`. 40 px is about 1 m, and the arenas are about 60 by 40 m.
 

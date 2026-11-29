@@ -67,9 +67,12 @@ const KNIFE = { name: 'KNIFE', dmg: 50, interval: 0.5, reach: 30, arc: 0.8, spee
    damage per second to them. (40 px is about 1 m, so 800 px is 20 m; the arenas are about 60 x 40 m.) */
 const SKINS = { void: {
   name: 'VOID', unlockTags: 100, radius: 800, pull: 660, dps: 80, time: 1.8,
-  // VOID knife: press super charge (C) with the knife out to slice the whole map in the direction you face.
-  // Every enemy on the map takes `dmg`; anyone within `band` px of the cut line takes `lineDmg`. Walls are untouched.
-  slash: { dmg: 40, lineDmg: 80, band: 120, cd: 15 },
+  // VOID guns (VK-47 and P9): a `mag`-round magazine, and every click fires a burst of `burst` shots
+  gun: { mag: 35, burst: 4, burstGap: 0.045, spread: 0.018, interval: { rifle: 0.3, pistol: 0.33 } },
+  // VOID knife: no normal slashes; press super charge (C) with the knife out to send `cuts` void slashes across the
+  // whole map in a fan (`fan` radians apart) around the way you face, every `cd` seconds. Every enemy on the map takes
+  // `dmg`; anyone within `band` px of one of the cut lines takes `lineDmg` instead (it doesn't stack). Walls are untouched.
+  slash: { dmg: 20, lineDmg: 70, band: 120, cd: 2.5, cuts: 4, fan: 0.14 },
   // VOID pistol: press super charge (C) with the pistol out: every enemy within `radius` px (800 px = 20 m) is pinned
   // by crushing gravity for `time` seconds: no moving, jumping or dashing (they can still aim and shoot).
   gravity: { radius: 800, time: 4, cd: 15 },
@@ -885,8 +888,15 @@ function updatePit(p, dt) {
 function gunStats(p) {
   // Lone Wolf / Bot Rush aimbots: 3 shots, 4 s reload. Everyone else uses their gun's stats, in every mode.
   if (isSurvival() && p.isBot) return { mag: SURV.BOT_MAG, reload: SURV.BOT_RELOAD, interval: aimLevel().fireInt, dmg: SURV.BODY_DMG };
-  return WEAPONS[p.weapon] || WEAPONS.rifle;
+  const w = WEAPONS[p.weapon] || WEAPONS.rifle;
+  // VOID-skinned VK-47 / P9: bigger magazine and 4-shot bursts
+  if ((p.weapon === 'rifle' || p.weapon === 'pistol') && skinOf(p, p.weapon) === 'void') {
+    const V = SKINS.void.gun;
+    return voidGunCache[p.weapon] || (voidGunCache[p.weapon] = Object.assign({}, w, { mag: V.mag, burst: V.burst, burstGap: V.burstGap, spread: V.spread, interval: V.interval[p.weapon] }));
+  }
+  return w;
 }
+const voidGunCache = {};
 // one shot from a gun: bots aim like real players, the crystal rifle's shots stray a little
 function gunShot(p, gs, rapid, aimbot) {
   const ang = p.ai ? botAimAngle(p) : gs.spread ? p.angle + randn() * gs.spread : null;
@@ -942,7 +952,7 @@ function updateWeapons(p, dt) {
   if (p.charging || p.slot === 'knife') p.burstLeft = 0;   // charging or pulling the knife cuts a burst short
   if (p.charging) return;
   if (p.slot === 'knife') {
-    if (p.wantFire && p.fireCd <= 0) knifeSwing(p);
+    if (p.wantFire && p.fireCd <= 0 && skinOf(p, 'knife') !== 'void') knifeSwing(p);   // the VOID knife only slashes with its ability
     p.wantReload = false;
     return;
   }
@@ -1110,23 +1120,30 @@ function voidAbility(p) {
 }
 // VOID SLASH: one cut across the whole map. It passes through walls (they take no damage) and hits every enemy.
 function voidSlash(p) {
-  const S = SKINS.void.slash, dx = Math.cos(p.angle), dy = Math.sin(p.angle);
+  const S = SKINS.void.slash;
+  const angles = Array.from({ length: S.cuts }, (_, i) => p.angle + (i - (S.cuts - 1) / 2) * S.fan);
   netEvent({ k: 'vslash', x: Math.round(p.x), y: Math.round(p.y), a: Math.round(p.angle * 1000) / 1000, s: p.id });
   voidSlashFx(p, p.x, p.y, p.angle);
   for (const e of G.players) {
     if (!e.alive || !isEnemy(p, e)) continue;
-    const off = Math.abs((e.x - p.x) * dy - (e.y - p.y) * dx), ahead = (e.x - p.x) * dx + (e.y - p.y) * dy;
-    const onLine = off <= S.band && ahead > 0;
+    const onLine = angles.some(a => {
+      const dx = Math.cos(a), dy = Math.sin(a);
+      return Math.abs((e.x - p.x) * dy - (e.y - p.y) * dx) <= S.band && (e.x - p.x) * dx + (e.y - p.y) * dy > 0;
+    });
     damage(e, onLine ? S.lineDmg : S.dmg, p, { voidHit: true, slash: true, fromX: p.x, fromY: p.y });
   }
 }
+// draws the fan of cuts around angle `a`
 function voidSlashFx(p, x, y, a) {
-  G.slashes.push({ x, y, a, t: 1.1, max: 1.1, color: p.color });
-  const dx = Math.cos(a), dy = Math.sin(a);
-  for (let d = 40; d < 3200; d += 70) {
-    const px = x + dx * d, py = y + dy * d;
-    if (px < -50 || py < -50 || px > G.map.W + 50 || py > G.map.H + 50) break;
-    sparks(px, py, Math.random() < 0.5 ? '#b06bff' : '#e2c8ff', 3, 260, 0.6, rand(10, 90));
+  const S = SKINS.void.slash;
+  for (let i = 0; i < S.cuts; i++) {
+    const ca = a + (i - (S.cuts - 1) / 2) * S.fan, dx = Math.cos(ca), dy = Math.sin(ca);
+    G.slashes.push({ x, y, a: ca, t: 1.1 - i * 0.05, max: 1.1, color: p.color, tilt: (i % 2 ? -1 : 1) * (0.35 + i * 0.06) });
+    for (let d = 40; d < 3200; d += 110) {
+      const px = x + dx * d, py = y + dy * d;
+      if (px < -50 || py < -50 || px > G.map.W + 50 || py > G.map.H + 50) break;
+      sparks(px, py, Math.random() < 0.5 ? '#b06bff' : '#e2c8ff', 2, 260, 0.6, rand(10, 90));
+    }
   }
   p.swingT = 0.25;
   shake(16);
