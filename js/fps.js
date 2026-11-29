@@ -565,7 +565,7 @@ const FPS = (() => {
     gm.group.position.set(p.weapon === 'pistol' ? 26 : 28, 51, 8);   // grip in the right hand (rifle and crystal rifle alike)
     g.add(gm.group);
     const km = makeKnifeModel(p.color, 0.35, skinOf(p, 'knife'));
-    km.group.scale.setScalar(1.35);
+    km.group.scale.setScalar(skinOf(p, 'knife') === 'void' ? 0.95 : 1.35);
     km.group.rotation.y = -Math.PI / 2;
     km.group.position.set(27, 50, 9);
     km.group.visible = false;
@@ -853,19 +853,30 @@ const FPS = (() => {
     const g = new THREE.Group();
     const glow = new THREE.MeshBasicMaterial({ color: col(color).clone() });
     if (gunSkin === 'void') {
-      // void knife: long black faceted handle, glowing ring guard and a big glowing pale-violet blade
+      // VOID KATANA: black wrapped handle, glowing guard ring, a long slightly curved black blade with a pale cutting
+      // edge and a violet void line, wrapped in a flickering void aura with little void shards orbiting it
       const dark = toon(VOID.dark), plate = toon(VOID.plate);
       const edge = new THREE.MeshBasicMaterial({ color: VOID.edge }), pale = new THREE.MeshBasicMaterial({ color: VOID.pale });
-      gunPart(g, box(1.6, 1.9, 7), dark, 0, 0, 2.6, 0, outline);                     // handle
-      gunPart(g, box(1.1, 1.3, 2.2), plate, 0, 0, 6.8, 0, outline);                   // pommel
-      voidSpike(g, 0, 0, 8.6, Math.PI / 2, 0, 0.5, 1.4, edge, outline * 0.6);        // pommel spike
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.28, 6, 20), edge); ring.position.set(0, 0, -1); g.add(ring); // glowing guard ring
-      voidSpike(g, 0, 0.1, -7.4, -Math.PI / 2, 0, 1.25, 6.8, pale, outline * 0.6);   // glowing blade
-      gunPart(g, box(0.3, 0.5, 9), dark, 0, 1.05, -5.6, 0, 0);                       // blade spine
-      gunPart(g, box(1.7, 0.3, 4.5), glow, 0, 0.98, 2.6, 0, 0);                      // neon grip line
-      const muzzle = new THREE.Object3D(); muzzle.position.set(0, 0, -14);
-      g.add(muzzle);
-      return { group: g, muzzle, glow };
+      const k = new THREE.Group(); k.rotation.x = 0.12; g.add(k);                    // blade tips up a little
+      gunPart(k, box(1.5, 1.7, 9), dark, 0, 0, 3.6, 0, outline);                     // handle
+      for (let i = 0; i < 4; i++) { const w = new THREE.Mesh(box(1.62, 0.32, 0.7), edge); w.position.set(0, 0, 0.6 + i * 2); w.rotation.z = i % 2 ? 0.7 : -0.7; k.add(w); } // glowing wrap
+      gunPart(k, box(1.7, 1.9, 1.2), plate, 0, 0, 8.7, 0, outline);                  // pommel
+      const tsuba = new THREE.Mesh(new THREE.CylinderGeometry(2.7, 2.7, 0.6, 8), plate); tsuba.rotation.x = Math.PI / 2; tsuba.position.z = -1; k.add(tsuba);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(2.7, 0.25, 6, 24), edge); ring.position.z = -1; k.add(ring); // glowing guard ring
+      gunPart(k, box(0.9, 2.1, 1.2), pale, 0, 0.1, -2, 0, 0);                        // collar
+      const blade = new THREE.Group(); k.add(blade);
+      for (let i = 0; i < 3; i++) {
+        const seg = new THREE.Group(); seg.position.set(0, i * i * 0.4 + i * 0.2, -7.4 - i * 9.3); seg.rotation.x = i * 0.045; blade.add(seg);
+        const h = 2 - i * 0.25;
+        gunPart(seg, box(0.32, h, 9.6), dark, 0, 0, 0, 0, outline * 0.6);           // blade
+        gunPart(seg, box(0.36, 0.34, 9.7), pale, 0, -h / 2 + 0.12, 0, 0, 0);        // cutting edge
+        gunPart(seg, box(0.4, 0.42, 9.4), edge, 0, 0.15, 0, 0, 0);                  // void line (hamon)
+      }
+      voidSpike(k, 0, 2.2, -35.4, -Math.PI / 2 + 0.2, 0, 0.55, 2.8, pale, outline * 0.5); // tip
+      const aura = new THREE.Mesh(box(1.6, 4.4, 30), addMat(0x9b4dff, 0.25)); aura.position.set(0, 1.2, -19); k.add(aura);
+      const orbs = [0, 1, 2].map(i => { const o = new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 0), i === 1 ? edge : pale); k.add(o); return o; });
+      const muzzle = new THREE.Object3D(); muzzle.position.set(0, 2.2, -37); k.add(muzzle);
+      return { group: g, muzzle, glow, aura, orbs };
     }
     gunPart(g, box(1.6, 1.9, 6), toon(0x1e1a17), 0, 0, 2.2, 0, outline);          // handle
     gunPart(g, box(2, 2.3, 1), toon(0x3a3f4a), 0, 0, 5.6, 0, outline);            // pommel
@@ -886,7 +897,7 @@ const FPS = (() => {
     pistol: { pos: [3.4, -4.2, -7.4], scale: 0.5 },
     knife:  { pos: [5.2, -4.8, -8.5], scale: 0.42 },
   };
-  VIEW['void-rifle'] = VIEW.rifle; VIEW['void-pistol'] = VIEW.pistol; VIEW['void-knife'] = { pos: [5.2, -4.8, -8.5], scale: 0.38 };
+  VIEW['void-rifle'] = VIEW.rifle; VIEW['void-pistol'] = VIEW.pistol; VIEW['void-knife'] = { pos: [5.0, -5.4, -8.6], scale: 0.3 };   // the katana
   let viewModels = {}, activeWeapon = null;
   function buildGun() {
     gun = new THREE.Group();
@@ -895,6 +906,7 @@ const FPS = (() => {
       const base = w.replace('void-', ''), sk = w.startsWith('void-') ? 'void' : '';
       const m = base === 'knife' ? makeKnifeModel('#27e8ff', 0.25, sk) : makeGunModel(base, '#27e8ff', 0.3, sk);
       m.group.scale.setScalar(VIEW[w].scale);
+      if (w === 'void-knife') m.group.rotation.set(0.55, 0.12, -0.35);   // hold the katana up and across, like a sword
       m.orb = new THREE.Mesh(new THREE.SphereGeometry(1.2, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }));
       m.orb.position.copy(m.muzzle.position);
       m.group.add(m.orb);
@@ -935,8 +947,14 @@ const FPS = (() => {
     if (activeWeapon === 'knife') reloadTilt = 0;
     gun.position.set(base[0] + bx - sw * 3.5, base[1] - by - reloadTilt * 2.2 + sw * 1.2, base[2] + h.recoil * 1.2 - sw * 3);
     gun.rotation.set(h.recoil * 0.12 - reloadTilt * 0.6 - sw * 0.5 + walk.swayY * 0.04, reloadTilt * 0.4 + sw * 0.9 - walk.swayX * 0.05, reloadTilt * 0.3 + sw * 0.6);
+    // VOID KATANA: flickering aura and void shards circling the blade
+    const vk = viewModels['void-knife'];
+    if (activeWeapon === 'void-knife' && vk.aura) {
+      vk.aura.material.opacity = 0.18 + 0.1 * Math.sin(G.time * 13) + 0.05 * Math.sin(G.time * 31);
+      vk.orbs.forEach((o, i) => { const a = G.time * 2.4 + i * 2.1, z = -10 - ((G.time * 9 + i * 8) % 24); o.position.set(Math.cos(a) * 2, 1.2 + Math.sin(a) * 2, z); o.rotation.y += 0.2; });
+    }
     let c = col(h.color);
-    if (h.reloadT > 0 && activeWeapon !== 'knife') c = col('#ffb627');
+    if (h.reloadT > 0 && !activeWeapon.endsWith('knife')) c = col('#ffb627');
     gunGlow.color.copy(c);
     gunOrb.visible = h.charging || h.recoil > 0.6;
     gunOrb.scale.setScalar(h.charging ? 0.6 + h.charge * 1.8 : 1.4 * h.recoil);

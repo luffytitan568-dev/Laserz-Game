@@ -141,7 +141,7 @@ function drawGunPreview(canvas, weapon, skin = '') {
   const c = canvas.getContext('2d');
   const scale = (weapon === 'pistol' ? 4.2 : weapon === 'crystal' ? 1.95 : 2.6) * dpr;
   c.setTransform(scale, 0, 0, scale, (weapon === 'pistol' ? 22 : weapon === 'crystal' ? 18 : 8) * dpr, h * dpr * (weapon === 'crystal' ? 0.5 : 0.36));
-  if (weapon === 'knife') c.setTransform(3.4 * dpr, 0, 0, 3.4 * dpr, 12 * dpr, h * dpr * 0.55);
+  if (weapon === 'knife') c.setTransform((skin === 'void' ? 2.3 : 3.4) * dpr, 0, 0, (skin === 'void' ? 2.3 : 3.4) * dpr, (skin === 'void' ? 12 : 12) * dpr, h * dpr * (skin === 'void' ? 0.62 : 0.55));
   drawGun2D({ weapon, color: '#27e8ff', charging: false, slot: weapon === 'knife' ? 'knife' : 'gun', swingT: 0, skins: { [weapon]: skin } }, 0, c);
 }
 
@@ -920,14 +920,16 @@ function updateAmmoHud(h) {
   const reloading = h.reloadT > 0;
   const rapid = h.power.rapid > 0;
   const voidKnife = knife && skinOf(h, 'knife') === 'void';
-  setText('heat-label', voidKnife ? 'VOID KNIFE' : knife ? 'KNIFE' : (isSurvival() ? (WEAPONS[h.weapon] || WEAPONS.rifle).short : st.name || 'GUN'));
+  setText('heat-label', voidKnife ? 'VOID KATANA' : knife ? 'KNIFE' : (isSurvival() ? (WEAPONS[h.weapon] || WEAPONS.rifle).short : st.name || 'GUN'));
   if (voidKnife) {
     // the VOID knife has no normal slashes: show the VOID SLASH reload instead
-    const f = clamp(1 - h.superCd / (h.superMax || SKINS.void.slash.cd), 0, 1);
-    setText('ammo-now', String(SKINS.void.slash.cuts)); setText('ammo-max', 'CUTS · PRESS ' + keyLabel(settings.binds.charge));
+    // the VOID KATANA's ammo is its slash charges
+    const S = SKINS.void.slash, ammo = h.slashAmmo == null ? S.charges : h.slashAmmo, reloading = h.slashReloadT > 0;
+    const f = reloading ? clamp(1 - h.slashReloadT / S.reload, 0, 1) : ammo / S.charges;
+    setText('ammo-now', String(ammo)); setText('ammo-max', `/ ${S.charges} · PRESS ${keyLabel(settings.binds.charge)}`);
     setStyle('heat-fill', 'width', (f * 100) + '%');
-    setText('heat-state', h.superCd <= 0 ? 'READY' : `RELOADING ${h.superCd.toFixed(1)}s`);
-    $('heat-state').className = h.superCd <= 0 ? '' : 'hot';
+    setText('heat-state', reloading ? `RELOADING ${h.slashReloadT.toFixed(1)}s` : h.superCd > 0 ? 'SLASHING' : 'READY');
+    $('heat-state').className = reloading ? 'hot' : '';
   } else if (knife) {
     const f = 1 - Math.min(1, h.fireCd / KNIFE.interval);
     setText('ammo-now', '∞'); setText('ammo-max', 'UNLIMITED');

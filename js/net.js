@@ -290,6 +290,7 @@ const Net = (() => {
         p.tags, p.deaths, p.assists, p.shots, p.hitsLanded, p.streak, p.bestStreak, p.spawnCount || 0,
         p.maxHp, Math.round(p.zoneTime), p.headshots, p.left ? 1 : 0,
         p.slot === 'knife' ? 2 : 1, p.ammo, p.mag, r1(p.reloadT), r1(p.superCd),
+        p.slashAmmo, r1(p.slashReloadT || 0), r1(p.superMax || 0),
       ]),
       ev: G.net.events.splice(0),
     };
@@ -399,6 +400,7 @@ const Net = (() => {
       p.streak = a[23]; p.bestStreak = a[24]; p.maxHp = a[26]; p.zoneTime = a[27]; p.headshots = a[28]; p.left = !!a[29];
       if (!me) p.slot = a[30] === 2 ? 'knife' : 'gun';
       p.ammo = a[31]; p.mag = a[32]; p.reloadT = a[33]; p.superCd = a[34];
+      p.slashAmmo = a[35]; p.slashReloadT = a[36]; if (a[37]) p.superMax = a[37];
     }
     for (const e of s.ev) guestEvent(e);
   }
@@ -451,6 +453,7 @@ const Net = (() => {
         gravityFx(p, e.x, e.y);
         break;
       }
+      case 'block': { const v = P(e.v); if (v) blockFx(v, e.x, e.y, e.z); break; }
       case 'void': {
         // a VOID skin super charge opened a void: show it and let it pull us (the host deals the damage)
         const o = P(e.o); if (!o) return;
