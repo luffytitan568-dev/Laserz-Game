@@ -5,7 +5,7 @@
 const $ = id => document.getElementById(id);
 const store = {
   get(k, d) { try { const v = localStorage.getItem('laserz.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem('laserz.' + k, JSON.stringify(v)); } catch (e) { /* storage unavailable */ } },
+  set(k, v) { try { localStorage.setItem('laserz.' + k, JSON.stringify(v)); Vault.touch(); } catch (e) { /* storage unavailable */ } },
 };
 
 const setup = Object.assign({ version: 1, view: 'top', weapon: 'rifle', callsign: 'OPERATOR', mode: 'tdm', map: 'foundry', diff: 'veteran', aimLevel: 'noob', players: 8, minutes: 5 }, store.get('setup', {}));
@@ -369,6 +369,7 @@ function carryOver(from, to) {
 // guests can switch to Google from the dashboard (the login page is skipped once you've signed in)
 $('pf-google').addEventListener('click', () => { Sound.init(); Sound.sfx.uiSelect(); if (Net.role) Net.leave(); showLogin(); });
 function afterLogin(fresh) {
+  Vault.persist();
   loadCareer();
   refreshCareer();
   setup.callsign = Profile.current.name; saveSetup();
@@ -1173,4 +1174,8 @@ function ordinal(n) { const s = ['TH', 'ST', 'ND', 'RD'], v = n % 100; return n 
 /* ---------------------------- boot ---------------------------- */
 initMenu();
 applySettings();
-if (Profile.current) afterLogin(false); else showLogin();
+// if the browser cleared the saved data, bring back the backup copy first (then reload so everything picks it up)
+Vault.restoreIfNeeded().then(restored => {
+  if (restored) { location.reload(); return; }
+  if (Profile.current) afterLogin(false); else showLogin();
+});

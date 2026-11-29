@@ -3,10 +3,68 @@
  *  Profile (login + player ID), match history and the stats dashboard.
  *  Everything is stored in this browser's localStorage, keyed by player ID.
  * ===================================================================== */
+/* Keeps player data safe without the player doing anything:
+   - every save is also copied to a second browser store (IndexedDB),
+   - if localStorage is ever found empty (the browser cleared it), the copy is put back at startup,
+   - and the game asks the browser to keep its storage persistent, so it isn't cleared to free up space. */
+const Vault = (() => {
+  const DB = 'laserz-vault', STORE = 'kv', KEY = 'snapshot';
+  let timer = null, ready = false, pending = false;
+  function open() {
+    return new Promise((res, rej) => {
+      if (!window.indexedDB) { rej(new Error('IndexedDB unavailable')); return; }
+      const r = indexedDB.open(DB, 1);
+      r.onupgradeneeded = () => r.result.createObjectStore(STORE);
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    });
+  }
+  async function run(mode, value) {
+    const db = await open();
+    try {
+      return await new Promise((res, rej) => {
+        const tx = db.transaction(STORE, mode), st = tx.objectStore(STORE);
+        const req = mode === 'readonly' ? st.get(KEY) : st.put(value, KEY);
+        tx.oncomplete = () => res(req.result); tx.onerror = () => rej(tx.error);
+      });
+    } finally { db.close(); }
+  }
+  function snapshot() {
+    const data = {};
+    for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith('laserz.')) data[k] = localStorage.getItem(k); }
+    return data;
+  }
+  function save() { try { run('readwrite', { at: Date.now(), data: snapshot() }).catch(() => {}); } catch (e) { /* storage unavailable */ } }
+  return {
+    // called after every write; batched so a burst of writes makes one copy
+    touch() { if (!ready) { pending = true; return; } clearTimeout(timer); timer = setTimeout(save, 300); },
+    // at startup: put the copy back if localStorage lost the player's data. Resolves true if it restored anything.
+    async restoreIfNeeded() {
+      let restored = false;
+      try {
+        if (!localStorage.getItem('laserz.profile')) {
+          const snap = await run('readonly');
+          if (snap && snap.data && snap.data['laserz.profile']) {
+            for (const [k, v] of Object.entries(snap.data)) if (localStorage.getItem(k) == null) localStorage.setItem(k, v);
+            restored = true;
+          }
+        }
+      } catch (e) { /* no backup available */ }
+      ready = true;
+      if (!restored && pending) this.touch();
+      return restored;
+    },
+    // ask the browser not to clear our storage (granted silently in most browsers)
+    persist() {
+      try { if (navigator.storage && navigator.storage.persist) navigator.storage.persisted().then(p => p || navigator.storage.persist()).catch(() => {}); } catch (e) { /* unsupported */ }
+    },
+  };
+})();
+
 const LS = {
   get(k, d) { try { const v = localStorage.getItem('laserz.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem('laserz.' + k, JSON.stringify(v)); } catch (e) { /* storage unavailable */ } },
-  del(k) { try { localStorage.removeItem('laserz.' + k); } catch (e) { /* storage unavailable */ } },
+  set(k, v) { try { localStorage.setItem('laserz.' + k, JSON.stringify(v)); Vault.touch(); } catch (e) { /* storage unavailable */ } },
+  del(k) { try { localStorage.removeItem('laserz.' + k); Vault.touch(); } catch (e) { /* storage unavailable */ } },
 };
 
 const Profile = (() => {
