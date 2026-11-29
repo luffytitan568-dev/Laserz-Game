@@ -41,11 +41,11 @@ In Lone Wolf and Bot Rush:
 | --- | --- | --- |
 | Vest | 100 HP | 150 HP |
 | Lives | **3** | one each |
-| Magazine | 8 shots | 3 shots |
-| Reload | 2 s (`R`, or automatic when empty) | 4 s |
+| Magazine | your gun's (24 for the VK-47 and P9, 50 for the crystal rifle) | 3 shots |
+| Reload | your gun's (`R`, or automatic when empty) | 4 s |
 | Aim | yours | depends on the aimbot level (see below) |
 
-- **Headshots:** a headshot does **50** damage and a body hit does **25**.
+- **Headshots:** a headshot does **50** damage and a body hit does **25**, the same as in every other mode.
 - **3 lives:** the HUD shows your lives as hearts above your vest bar. In Lone Wolf you're back 2 s after losing a life, and the wave carries on. In Bot Rush you're back in 1.2 s, but the clock keeps running. Lose all 3 and the run ends.
 - **Bot warning:** a bot shows a red lock-on line before it fires.
 - **Aimbots aim like real players:** their crosshair trails you by their reaction time, so they shoot where you were a moment ago and never lead a moving target. Every shot also has some spread, which grows on long bursts, while the bot is moving, right after it gets hit, and when you dash or jump. Far shots miss more, because the spread is an angle.
@@ -142,16 +142,18 @@ You carry a **gun** (`1`) and a **knife** (`3`, or `2`). The ammo panel at the b
 | Weapon | Magazine | Reload | Fire rate | Damage |
 | --- | --- | --- | --- | --- |
 | **VK-47 rifle** (cartoon AK-47) | 24 | 2.0 s | 6–7 shots/s | 25 |
-| **P9 pistol** | 15 | 1.2 s | 5–6 shots/s | 25 |
+| **P9 pistol** | 24 | 1.2 s | 5–6 shots/s | 25 |
+| **PRISM crystal rifle** (unlocks at 40 tags) | 50 | 2.4 s | a 5-shot burst per click, about 3 bursts/s | 20 per shot |
 | **Knife** | unlimited | 0.5 s between slashes | 2 slashes/s | 50 |
 
-- **Lone Wolf / Bot Rush:** your gun holds 8 shots and reloads in 2 s; aimbots hold 3 and reload in 4 s.
+- **Same rules in every mode:** guns work the same in Arena Tag, Lone Wolf, Bot Rush and online. **Headshots do double damage** everywhere, so a VK-47 or P9 headshot does 50. Super charge splash and crystal pickups apply in every mode too. Aimbots in Lone Wolf and Bot Rush still hold 3 shots and reload in 4 s.
+- **PRISM crystal rifle:** a bigger crystal gun with a faceted crystal stock, glowing core, crystal magazine, crystal rings along a hex barrel and a crystal tip. Each click fires a quick burst of 5 shots (each strays a little). It's locked until you've tagged 40 times in total, in any mode, which is also when you reach the Operative rank. The setup screen shows your progress, and you get a notice when you unlock it.
 - **Thicker lasers for players:** real players' shots (yours and other people's online) are drawn thicker and hit a wider area: 8 px (about 20 cm) extra around the body and 4 px extra around the head. Bots don't get this, since they already aim for you. It's `PLAYER_BEAM_R` in `CFG` at the top of `js/game.js`.
 - **Reloading:** guns reload automatically when empty, or press `R`. Your gun keeps reloading while you hold the knife.
 - **Knife:** a short-range slash in front of you. You move 15% faster with it out, and it doesn't show you on the enemy radar.
 - **Crystals (power-ups):** picking up any crystal restores your vest to full, fills your magazine and makes super charge ready to fire, on top of its own effect. Rapid also gives infinite ammo for 8 s.
 
-Pick your gun on the setup screen or in the online lobby. Both guns and the knife are drawn cel-shaded with black outlines and a neon strip in your team colour. Bots carry a mix of rifles and pistols.
+Pick your gun on the setup screen or in the online lobby. The guns and the knife are drawn cel-shaded with black outlines and a neon strip in your team colour. Bots carry a mix of rifles and pistols.
 
 ## First person
 

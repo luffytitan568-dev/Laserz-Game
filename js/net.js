@@ -118,12 +118,12 @@ const Net = (() => {
         pid: conn.peer, name: String(msg.name || 'GUEST').slice(0, 12).toUpperCase(),
         gid: normalizeCode(msg.gid) || '', team: teams[0] <= teams[1] ? 0 : 1, host: false,
         avatar: typeof msg.avatar === 'string' && msg.avatar.startsWith('https://') ? msg.avatar : '',
-        weapon: msg.weapon === 'pistol' ? 'pistol' : 'rifle',
+        weapon: WEAPONS[msg.weapon] ? msg.weapon : 'rifle',
       });
       pushLobby();
     } else if (msg.t === 'weapon') {
       const p = api.lobby.players.find(q => q.pid === conn.peer);
-      if (p) { p.weapon = msg.weapon === 'pistol' ? 'pistol' : 'rifle'; pushLobby(); }
+      if (p) { p.weapon = WEAPONS[msg.weapon] ? msg.weapon : 'rifle'; pushLobby(); }
     } else if (msg.t === 'in' && api.inMatch) {
       applyGuestInput(conn.peer, msg);
     } else if (msg.t === 'bye') {
@@ -205,7 +205,7 @@ const Net = (() => {
   const guestProfile = msg => ({
     name: String(msg.name || 'GUEST').slice(0, 12).toUpperCase(), gid: normalizeCode(msg.gid) || '',
     avatar: typeof msg.avatar === 'string' && msg.avatar.startsWith('https://') ? msg.avatar : '',
-    weapon: msg.weapon === 'pistol' ? 'pistol' : 'rifle',
+    weapon: WEAPONS[msg.weapon] ? msg.weapon : 'rifle',
   });
   // the roster as it is right now (same order as when the match started)
   function currentRoster() {

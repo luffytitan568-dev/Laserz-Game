@@ -51,10 +51,13 @@ const MODES = {
   zone: { name: 'ZONE CONTROL', limit: 120, teams: true },
 };
 
-/* Weapons. Guns have magazines; the knife never runs out but swings once every 0.5 s. */
+/* Weapons, the same in every mode. Guns have magazines; the knife never runs out but swings once every 0.5 s.
+   dmg: per shot to the body (headshots double it). The crystal rifle fires a burst of `burst` shots per click,
+   `burstGap` seconds apart, each straying by `spread` (radians); it unlocks after `unlockTags` career tags. */
 const WEAPONS = {
-  rifle:  { name: 'VK-47 RIFLE', short: 'VK-47', mag: 24, reload: 2.0, interval: 0.15 },
-  pistol: { name: 'P9 PISTOL',   short: 'P9',    mag: 15, reload: 1.2, interval: 0.18 },
+  rifle:   { name: 'VK-47 RIFLE',  short: 'VK-47',    mag: 24, reload: 2.0, interval: 0.15, dmg: 25 },
+  pistol:  { name: 'P9 PISTOL',    short: 'P9',       mag: 24, reload: 1.2, interval: 0.18, dmg: 25 },
+  crystal: { name: 'PRISM CRYSTAL RIFLE', short: 'PRISM', mag: 50, reload: 2.4, interval: 0.34, dmg: 20, burst: 5, burstGap: 0.04, spread: 0.02, unlockTags: 40 },
 };
 const KNIFE = { name: 'KNIFE', dmg: 50, interval: 0.5, reach: 30, arc: 0.8, speed: 1.15 };
 
@@ -65,7 +68,6 @@ const RUSH = { TIME: 30, BOTS_ALIVE: 3, RESPAWN_BOT: 0.8, PLAYER_RESPAWN: 1.2 };
 const SURV = {
   PLAYER_HP: 100, BOT_HP: 150,
   BODY_DMG: 25, HEAD_DMG: 50, HEAD_R: 7,        // head = the core of the operator (radius in px)
-  PLAYER_MAG: 8, PLAYER_FIRE_INT: 0.16, PLAYER_RELOAD: 2,
   BOT_MAG: 3, BOT_RELOAD: 4,
   LIVES: 3,                   // you get 3 lives in Lone Wolf and Bot Rush
   RESPAWN: 2,                 // Lone Wolf: seconds until you're back after losing a life
@@ -297,7 +299,7 @@ function startOnline(cfg) {
   const { roster, me, role } = cfg.net;
   roster.forEach((r, i) => {
     const p = makePlayer(r.name, r.team, r.color, r.kind === 'bot', cfg.diff);
-    p.weapon = r.weapon === 'pistol' ? 'pistol' : 'rifle';
+    p.weapon = WEAPONS[r.weapon] ? r.weapon : 'rifle';
     p.id = i; p.pid = r.pid; p.gid = r.gid;
     if (role === 'host' && r.kind === 'remote') { p.remote = true; p.ai = null; }
     if (role === 'guest' && i !== me) { p.puppet = true; p.ai = null; }
@@ -320,7 +322,7 @@ function startSurvival(cfg) {
   G.lives = SURV.LIVES; G.outOfLives = false;
   const h = makePlayer(cfg.callsign, 0, TEAM_COLORS[0], false);
   h.weapon = cfg.weapon || 'pistol';
-  h.maxHp = SURV.PLAYER_HP; h.mag = SURV.PLAYER_MAG;
+  h.maxHp = SURV.PLAYER_HP;
   G.players.push(h); G.human = h;
   spawnPlayer(h, true);
   G.cam.follow = h; G.cam.x = h.x; G.cam.y = h.y;
@@ -591,9 +593,10 @@ function fireBeam(p, charged, chargeAmt, angOverride) {
   }
   const surv = isSurvival();
   for (const h of res.hits) {
-    const head = surv && h.head;
-    // super charge: up to 100 in Arena Tag; in Lone Wolf / Bot Rush 25-75 to the body, double on the head
-    const base = surv ? (charged ? 25 + 50 * chargeAmt : SURV.BODY_DMG) : charged ? 35 + 65 * chargeAmt : CFG.DMG;
+    // headshots do double damage in every mode
+    const head = h.head;
+    // super charge: 35-100 to the body in Arena Tag, 25-75 in Lone Wolf / Bot Rush (aimbots have 150 HP); doubled on the head
+    const base = charged ? (surv ? 25 + 50 * chargeAmt : 35 + 65 * chargeAmt) : (gunStats(p).dmg || CFG.DMG);
     const dmg = head ? base * 2 : base;
     damage(h.p, dmg, p, { charged, bounces: h.bounces, fromX: p.x, fromY: p.y, head });
   }
@@ -628,10 +631,9 @@ function beamFx(p, res, charged, chargeAmt) {
   p.recoil = 1;
   const a = audioFor(p.x, p.y);
   if (charged) { Sound.sfx.charged(a.v, a.pan); if (p === G.cam.follow) shake(6 + chargeAmt * 6); }
-  else Sound.sfx.shoot(a.v * (p === G.cam.follow ? 1 : 0.55), a.pan, (p.weapon === 'pistol' ? 1.25 : 0.92) * (p === G.cam.follow ? 1 : 0.95 + (p.id % 5) * 0.03));
-  const surv = isSurvival();
+  else Sound.sfx.shoot(a.v * (p === G.cam.follow ? 1 : 0.55) * (p.weapon === 'crystal' ? 0.7 : 1), a.pan, (p.weapon === 'pistol' ? 1.25 : p.weapon === 'crystal' ? 1.6 : 0.92) * (p === G.cam.follow ? 1 : 0.95 + (p.id % 5) * 0.03));
   for (const h of res.hits) {
-    const head = surv && h.head;
+    const head = h.head;
     sparks(h.x, h.y, head ? '#ffe93d' : h.p.color, charged || head ? 18 : 9, 260, 0.4, h.z);
     sparks(h.x, h.y, '#ffffff', 4, 180, 0.2, h.z);
     if (head) ring(h.x, h.y, '#ffe93d', 26, 0.25, 2, h.z);
@@ -718,8 +720,8 @@ function tagOut(v, by, info) {
       G.lives = Math.max(0, G.lives - 1);
       if (G.lives > 0) v.respawnT = isRush() ? RUSH.PLAYER_RESPAWN : SURV.RESPAWN;
     }
-    if (info.head) tags.unshift('HEADSHOT');
   }
+  if (info.head) tags.unshift('HEADSHOT');
   if (info.fell && !by) tags.push('FELL');
   netEvent({ k: 'tag', v: v.id, by: by ? by.id : -1, info: { charged: !!info.charged, bounces: info.bounces || 0, head: !!info.head, fell: !!info.fell, knife: !!info.knife }, tags, bs: by ? by.streak : 0, bm: by ? by.multiCount : 0, rt: v.respawnT });
   G.emit('tag', { victim: v, by, info, tags });
@@ -851,12 +853,16 @@ function updatePit(p, dt) {
 /* Version 2 guns: magazine + reload instead of heat/overcharge. */
 // magazine size, reload time and fire interval for a player's gun
 function gunStats(p) {
-  if (isSurvival()) {
-    // Lone Wolf / Bot Rush: you reload in 2 s, aimbots in 4 s
-    return p.isBot ? { mag: SURV.BOT_MAG, reload: SURV.BOT_RELOAD, interval: aimLevel().fireInt }
-      : { mag: SURV.PLAYER_MAG, reload: SURV.PLAYER_RELOAD, interval: SURV.PLAYER_FIRE_INT };
-  }
+  // Lone Wolf / Bot Rush aimbots: 3 shots, 4 s reload. Everyone else uses their gun's stats, in every mode.
+  if (isSurvival() && p.isBot) return { mag: SURV.BOT_MAG, reload: SURV.BOT_RELOAD, interval: aimLevel().fireInt, dmg: SURV.BODY_DMG };
   return WEAPONS[p.weapon] || WEAPONS.rifle;
+}
+// one shot from a gun: bots aim like real players, the crystal rifle's shots stray a little
+function gunShot(p, gs, rapid, aimbot) {
+  const ang = p.ai ? botAimAngle(p) : gs.spread ? p.angle + randn() * gs.spread : null;
+  fireBeam(p, false, 0, ang);
+  if (!rapid || aimbot) p.ammo--;
+  if (p.ammo <= 0) { p.burstLeft = 0; startReload(p); }
 }
 function startReload(p) {
   if (p.reloadT > 0 || p.ammo >= p.mag) return;
@@ -896,6 +902,7 @@ function updateWeapons(p, dt) {
     }
     p.charge = 0;
   }
+  if (p.charging || p.slot === 'knife') p.burstLeft = 0;   // charging or pulling the knife cuts a burst short
   if (p.charging) return;
   if (p.slot === 'knife') {
     if (p.wantFire && p.fireCd <= 0) knifeSwing(p);
@@ -906,11 +913,17 @@ function updateWeapons(p, dt) {
   if (p.wantReload) { p.wantReload = false; startReload(p); return; }
   const rapid = p.power.rapid > 0;
   const aimbot = isSurvival() && p.isBot;
+  const gs = gunStats(p);
+  // crystal rifle: the rest of the burst fires on its own, one shot every burstGap seconds
+  if (p.burstLeft > 0) {
+    p.burstT -= dt;
+    while (p.burstLeft > 0 && p.burstT <= 0 && p.ammo > 0) { p.burstLeft--; p.burstT += gs.burstGap; gunShot(p, gs, rapid, aimbot); }
+    if (p.burstLeft > 0) return;
+  }
   if (p.wantFire && p.fireCd <= 0 && p.ammo > 0) {
-    p.fireCd = rapid && !aimbot ? CFG.RAPID_INT : gunStats(p).interval;
-    fireBeam(p, false, 0, p.ai ? botAimAngle(p) : null);
-    if (!rapid || aimbot) p.ammo--;
-    if (p.ammo <= 0) startReload(p);
+    p.fireCd = rapid && !aimbot && !gs.burst ? CFG.RAPID_INT : gs.interval;
+    if (gs.burst) { p.burstLeft = gs.burst - 1; p.burstT = gs.burstGap; }
+    gunShot(p, gs, rapid, aimbot);
   }
   // bots top up between fights
   if (p.ai && !aimbot && !p.ai.target && p.ammo < p.mag * 0.5) startReload(p);
@@ -1810,6 +1823,16 @@ function drawGun2D(p, rec, c = ctx) {
     c.strokeStyle = '#05060a'; c.lineWidth = 1.4;
     gunPart(c, '#1b1e25', () => { c.rect(20, -1.8, 2, 2.6); });                                                            // muzzle
     c.fillStyle = glow; c.fillRect(10, -1.6, 9, 1.2);                                                                  // neon strip
+  } else if (p.weapon === 'crystal') {
+    const diamond = (x, y, rx, ry) => { c.moveTo(x - rx, y); c.lineTo(x, y - ry); c.lineTo(x + rx, y); c.lineTo(x, y + ry); c.closePath(); };
+    gunPart(c, '#7fe7ff', () => { c.moveTo(-7, -0.5); c.lineTo(1, -4.4); c.lineTo(7, -2.4); c.lineTo(7, 3.2); c.lineTo(1, 5.4); c.lineTo(-7, 1.6); c.closePath(); }); // crystal stock
+    gunPart(c, '#a98bff', () => { c.moveTo(13, 3); c.lineTo(20, 3); c.lineTo(18.5, 12.5); c.lineTo(14.5, 13.5); c.closePath(); });                          // crystal magazine
+    gunPart(c, '#232838', () => { c.moveTo(6, -3.6); c.lineTo(23, -3.6); c.lineTo(25, -1.6); c.lineTo(25, 2.6); c.lineTo(6, 3.6); c.closePath(); });       // receiver
+    gunPart(c, '#2b3142', () => { c.rect(25, -1.7, 17, 3.4); });                                                                                          // barrel
+    for (const x of [28.5, 33, 37.5]) gunPart(c, '#7fe7ff', () => diamond(x, 0, 1.8, 3.6));                                                              // crystal rings
+    gunPart(c, '#d6f9ff', () => { c.moveTo(42, -2.6); c.lineTo(50, 0); c.lineTo(42, 2.6); c.closePath(); });                                              // crystal tip
+    gunPart(c, '#d6f9ff', () => diamond(15, -0.2, 3.4, 2.6));                                                                                             // glowing core
+    c.fillStyle = glow; c.fillRect(7.5, 1.4, 12, 1.1); c.fillRect(25.5, -0.45, 15, 0.9);                                                                  // neon strips
   } else {
     gunPart(c, '#b8692e', () => { c.moveTo(-4, -2.6); c.lineTo(8, -2.2); c.lineTo(8, 2.4); c.lineTo(-4, 4.6); c.closePath(); }); // wooden stock
     gunPart(c, '#c4511d', () => { c.moveTo(15, 2); c.lineTo(19.5, 2); c.quadraticCurveTo(21, 7, 25, 10.5); c.lineTo(21, 12); c.quadraticCurveTo(17, 7.5, 15, 2); }); // banana mag
