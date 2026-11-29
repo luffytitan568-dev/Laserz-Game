@@ -1824,15 +1824,27 @@ function drawGun2D(p, rec, c = ctx) {
     gunPart(c, '#1b1e25', () => { c.rect(20, -1.8, 2, 2.6); });                                                            // muzzle
     c.fillStyle = glow; c.fillRect(10, -1.6, 9, 1.2);                                                                  // neon strip
   } else if (p.weapon === 'crystal') {
-    const diamond = (x, y, rx, ry) => { c.moveTo(x - rx, y); c.lineTo(x, y - ry); c.lineTo(x + rx, y); c.lineTo(x, y + ry); c.closePath(); };
-    gunPart(c, '#7fe7ff', () => { c.moveTo(-7, -0.5); c.lineTo(1, -4.4); c.lineTo(7, -2.4); c.lineTo(7, 3.2); c.lineTo(1, 5.4); c.lineTo(-7, 1.6); c.closePath(); }); // crystal stock
-    gunPart(c, '#a98bff', () => { c.moveTo(13, 3); c.lineTo(20, 3); c.lineTo(18.5, 12.5); c.lineTo(14.5, 13.5); c.closePath(); });                          // crystal magazine
-    gunPart(c, '#232838', () => { c.moveTo(6, -3.6); c.lineTo(23, -3.6); c.lineTo(25, -1.6); c.lineTo(25, 2.6); c.lineTo(6, 3.6); c.closePath(); });       // receiver
-    gunPart(c, '#2b3142', () => { c.rect(25, -1.7, 17, 3.4); });                                                                                          // barrel
-    for (const x of [28.5, 33, 37.5]) gunPart(c, '#7fe7ff', () => diamond(x, 0, 1.8, 3.6));                                                              // crystal rings
-    gunPart(c, '#d6f9ff', () => { c.moveTo(42, -2.6); c.lineTo(50, 0); c.lineTo(42, 2.6); c.closePath(); });                                              // crystal tip
-    gunPart(c, '#d6f9ff', () => diamond(15, -0.2, 3.4, 2.6));                                                                                             // glowing core
-    c.fillStyle = glow; c.fillRect(7.5, 1.4, 12, 1.1); c.fillRect(25.5, -0.45, 15, 0.9);                                                                  // neon strips
+    // PRISM crystal rifle ("Crystal Fury"): dark frame overgrown with purple and blue crystal shards
+    const V = '#8a4dff', I = '#6f3be0', A = '#7fa8ff', P = '#d6d0ff';
+    const spike = (x, y, ang, len, w, col) => gunPart(c, col, () => {       // a crystal shard from (x, y) pointing at ang
+      const ca = Math.cos(ang), sa = Math.sin(ang), nx = -sa * w, ny = ca * w;
+      c.moveTo(x - nx, y - ny); c.lineTo(x + ca * len * 0.35 + nx * 1.3, y + sa * len * 0.35 + ny * 1.3);
+      c.lineTo(x + ca * len, y + sa * len); c.lineTo(x + ca * len * 0.35 - nx * 1.3, y + sa * len * 0.35 - ny * 1.3); c.closePath();
+    });
+    spike(2, 0.5, Math.PI + 0.25, 10, 2.2, V);                              // crystal fin stock
+    spike(3, -1.5, Math.PI + 0.75, 7, 1.4, A);
+    spike(3, 2.5, Math.PI - 0.6, 6, 1.2, I);
+    spike(16, 3.5, 1.75, 9, 1.8, V);                                         // crystal magazine
+    spike(13.5, 3.5, 2.05, 6.5, 1.2, A);
+    gunPart(c, '#1a1428', () => { c.moveTo(4, -3.6); c.lineTo(24, -3.6); c.lineTo(26, -1.8); c.lineTo(26, 3); c.lineTo(4, 3.6); c.closePath(); });   // receiver
+    gunPart(c, '#2a2140', () => { c.rect(6, -4.8, 16, 1.6); });                                                                                   // plating
+    gunPart(c, '#1a1428', () => { c.rect(26, -1.5, 18, 3); });                                                                                    // barrel
+    gunPart(c, '#3a3352', () => { c.rect(43, -2.2, 1.8, 4.4); });                                                                                 // muzzle collar
+    for (const [x, len, col] of [[30, 4.5, A], [35, 4, V], [39.5, 3.4, A]]) { spike(x, -1.5, -2.2, len, 0.9, col); spike(x - 1.5, 1.5, 2.2, len * 0.8, 0.8, col === A ? I : V); } // barrel shards
+    for (const [x, ang, len, col] of [[11, -1.9, 9, I], [14, -1.62, 12, V], [17, -1.35, 10, A], [20, -1.15, 7, V], [9, -2.25, 6, A]]) spike(x, -4.6, ang, len, 1.6, col); // spiky top cluster
+    spike(45, 0, 0, 7, 1.9, P);                                                                                                                 // crystal spear tip
+    gunPart(c, P, () => { c.moveTo(11, 0); c.lineTo(14.5, -2.8); c.lineTo(18, 0); c.lineTo(14.5, 2.8); c.closePath(); });                         // glowing diamond
+    c.fillStyle = glow; c.fillRect(5.5, 1.6, 17, 1); c.fillRect(27, -0.4, 15, 0.8);                                                             // neon strips
   } else {
     gunPart(c, '#b8692e', () => { c.moveTo(-4, -2.6); c.lineTo(8, -2.2); c.lineTo(8, 2.4); c.lineTo(-4, 4.6); c.closePath(); }); // wooden stock
     gunPart(c, '#c4511d', () => { c.moveTo(15, 2); c.lineTo(19.5, 2); c.quadraticCurveTo(21, 7, 25, 10.5); c.lineTo(21, 12); c.quadraticCurveTo(17, 7.5, 15, 2); }); // banana mag
