@@ -69,13 +69,18 @@ const SKINS = { void: {
   name: 'VOID', unlockTags: 100, radius: 800, pull: 660, dps: 80, time: 1.8,
   // VOID guns (VK-47 and P9): a `mag`-round magazine, and every click fires a burst of `burst` shots
   gun: { mag: 35, burst: 4, burstGap: 0.045, spread: 0.018, interval: { rifle: 0.3, pistol: 0.33 } },
-  // VOID knife: no normal slashes; press super charge (C) with the knife out to send `cuts` void slashes across the
-  // whole map in a fan (`fan` radians apart) around the way you face, every `cd` seconds. Every enemy on the map takes
-  // `dmg`; anyone within `band` px of one of the cut lines takes `lineDmg` instead (it doesn't stack). Walls are untouched.
-  slash: { dmg: 20, lineDmg: 70, band: 120, cd: 2.5, cuts: 4, fan: 0.14 },
+  // VOID knife = the VOID KATANA. No normal slashes; its VOID SLASH is its ammo: `charges` uses, one per press of the
+  // super charge key (C), at most one every `cd` seconds, then a `reload` s refill. Each use sends `cuts` void cuts at
+  // once across the whole map, `fan` radians apart, crossing in an X. Every enemy on the map takes `dmg`; anyone within
+  // `band` px of a cut line takes `lineDmg` instead (it doesn't stack). Walls are untouched.
+  slash: { dmg: 20, lineDmg: 70, band: 120, cd: 1.25, charges: 4, reload: 3, cuts: 2, fan: 0.16 },
+  // the katana also blocks laser shots that come at you within `arc` radians of where you face, while it's out
+  block: { arc: 1.1 },
   // VOID pistol: press super charge (C) with the pistol out: every enemy within `radius` px (800 px = 20 m) is pinned
   // by crushing gravity for `time` seconds: no moving, jumping or dashing (they can still aim and shoot).
-  gravity: { radius: 800, time: 4, cd: 15 },
+  gravity: { radius: 800, time: 4, cd: 3 },
+  // VOID VK-47: the cooldown of its super charge (the void)
+  rifleCd: 3,
 } };
 const SKIN_SLOTS = ['rifle', 'pistol', 'knife'];
 function cleanSkins(o) { const out = {}; for (const k of SKIN_SLOTS) out[k] = o && o[k] === 'void' ? 'void' : ''; return out; }
@@ -447,6 +452,7 @@ function spawnPlayer(p, initial) {
   p.x = best.x + rand(-6, 6); p.y = best.y + rand(-6, 6);
   p.spawnCount = (p.spawnCount || 0) + 1;
   p.mag = gunStats(p).mag; p.slot = 'gun'; p.superCd = 0; p.swingT = 0;
+  p.slashAmmo = SKINS.void.slash.charges; p.slashReloadT = 0;
   p.vx = p.vy = 0; p.z = p.vz = 0; p.falling = false; p.hp = p.maxHp; p.ammo = p.mag; p.reloadT = 0; p.overshield = 0; p.alive = true; p.spawnProt = initial ? 0 : CFG.SPAWN_PROT;
   p.heat = 0; p.overheated = false; p.charge = 0; p.charging = false; p.dashCd = 0; p.dashT = 0;
   p.power = { rapid: 0, rico: 0, haste: 0 }; p.damagers.clear(); p.streak = 0;
@@ -597,6 +603,13 @@ function fireBeam(p, charged, chargeAmt, angOverride) {
   const vert = beamVert(p);
   // super charge bounces off every wall (like the Ricochet power-up), not only mirrors
   const res = traceBeam(p, p.x, p.y, ang, charged, p.power.rico > 0 || charged, vert);
+  // a VOID KATANA held toward the shot blocks it: no damage, and the shot is deflected off the blade
+  res.hits = res.hits.filter(h => {
+    if (!katanaBlocks(h.p, p.x, p.y)) return true;
+    blockFx(h.p, h.x, h.y, h.z);
+    netEvent({ k: 'block', v: h.p.id, x: Math.round(h.x), y: Math.round(h.y), z: Math.round(h.z || 40) });
+    return false;
+  });
   const muzzle = p.r + 12;
   const s0 = res.segs[0];
   const l0 = Math.hypot(s0[2] - s0[0], s0[3] - s0[1]);
@@ -924,11 +937,22 @@ function updateWeapons(p, dt) {
     p.reloadT -= dt;
     if (p.reloadT <= 0) { p.reloadT = 0; p.ammo = p.mag; if (p === G.human) Sound.sfx.cooled(); }
   }
-  // VOID skin abilities on the super charge key: knife -> VOID SLASH, pistol -> GRAVITY CRUSH
+  // VOID KATANA ammo: its slash charges refill after a reload once they run out (even while it's put away)
+  if (p.slashReloadT > 0) { p.slashReloadT -= dt; if (p.slashReloadT <= 0) { p.slashReloadT = 0; p.slashAmmo = SKINS.void.slash.charges; if (p === G.human) Sound.sfx.cooled(); } }
+  // VOID skin abilities on the super charge key: katana -> VOID SLASH, pistol -> GRAVITY CRUSH
   const ability = voidAbility(p);
   if (ability && p.wantCharge && p.superCd <= 0 && !p.charging && G.state === 'playing') {
-    if (ability === 'slash') voidSlash(p); else gravityCrush(p);
-    p.superCd = p.superMax = SKINS.void[ability].cd;
+    if (ability === 'slash') {
+      if (p.slashAmmo > 0) {
+        voidSlash(p);
+        p.slashAmmo--;
+        p.superCd = p.superMax = SKINS.void.slash.cd;
+        if (p.slashAmmo <= 0) p.slashReloadT = SKINS.void.slash.reload;
+      }
+    } else {
+      gravityCrush(p);
+      p.superCd = p.superMax = SKINS.void.gravity.cd;
+    }
     return;
   }
   // SUPER CHARGE: hold to charge, release to fire a piercing beam (no ammo, 4 s cooldown)
@@ -944,7 +968,7 @@ function updateWeapons(p, dt) {
       const c = p.charge;
       fireBeam(p, true, c, p.ai ? botAimAngle(p) : null);
       p.vx -= Math.cos(p.angle) * 260 * c; p.vy -= Math.sin(p.angle) * 260 * c;
-      p.superCd = p.superMax = CFG.SUPER_CD;
+      p.superCd = p.superMax = skinOf(p, p.weapon) === 'void' ? SKINS.void.rifleCd : CFG.SUPER_CD;
       p.fireCd = 0.3;
     }
     p.charge = 0;
@@ -1113,6 +1137,19 @@ function updateVoids(dt, guest) {
   G.voids = G.voids.filter(v => v.t > 0);
 }
 
+// is this player holding a VOID KATANA toward a shot coming from (fromX, fromY)?
+function katanaBlocks(v, fromX, fromY) {
+  if (!v.alive || v.slot !== 'knife' || skinOf(v, 'knife') !== 'void') return false;
+  return Math.abs(angDiff(v.angle, Math.atan2(fromY - v.y, fromX - v.x))) <= SKINS.void.block.arc;
+}
+function blockFx(v, x, y, z) {
+  sparks(x, y, '#ffffff', 10, 320, 0.3, z); sparks(x, y, '#b06bff', 12, 260, 0.4, z);
+  ring(x, y, '#e2c8ff', 30, 0.25, 3, z);
+  v.swingT = 0.18;
+  const a = audioFor(x, y); Sound.sfx.slash(a.v * 0.8, a.pan);
+  if (v === G.human) floatText(v.x, v.y - 34, 'BLOCKED', '#e2c8ff', 15);
+}
+
 // which VOID ability the super charge key fires right now ('slash', 'gravity' or none)
 function voidAbility(p) {
   if (p.slot === 'knife') return skinOf(p, 'knife') === 'void' ? 'slash' : '';
@@ -1138,7 +1175,7 @@ function voidSlashFx(p, x, y, a) {
   const S = SKINS.void.slash;
   for (let i = 0; i < S.cuts; i++) {
     const ca = a + (i - (S.cuts - 1) / 2) * S.fan, dx = Math.cos(ca), dy = Math.sin(ca);
-    G.slashes.push({ x, y, a: ca, t: 1.1 - i * 0.05, max: 1.1, color: p.color, tilt: (i % 2 ? -1 : 1) * (0.35 + i * 0.06) });
+    G.slashes.push({ x, y, a: ca, t: 1.1 - i * 0.05, max: 1.1, color: p.color, tilt: (i % 2 ? -1 : 1) * 0.5 });   // alternate tilts: the cuts cross in an X
     for (let d = 40; d < 3200; d += 110) {
       const px = x + dx * d, py = y + dy * d;
       if (px < -50 || py < -50 || px > G.map.W + 50 || py > G.map.H + 50) break;
@@ -2031,11 +2068,16 @@ function drawVoidGun2D(p, c, glow) {
   if (p.slot === 'knife') {
     const sw = p.swingT > 0 ? Math.sin((1 - p.swingT / 0.25) * Math.PI) : 0;
     c.rotate(-0.5 + sw * 1.4);
-    gunPart(c, D, () => { c.rect(0, -1.8, 10, 3.6); });                                                            // handle
-    gunPart(c, E, () => { c.arc(10.8, 0, 2.2, 0, Math.PI * 2); });                                                // glowing guard ring
-    gunPart(c, D, () => { c.arc(10.8, 0, 1.1, 0, Math.PI * 2); });
-    gunPart(c, W, () => { c.moveTo(12.5, -2); c.lineTo(22, -1.4); c.lineTo(28, 0); c.lineTo(22, 1.4); c.lineTo(12.5, 2); c.closePath(); }); // glowing blade
-    c.fillStyle = glow; c.fillRect(2, -0.5, 6, 1);
+    // VOID KATANA: wrapped handle, glowing guard, long curved black blade with a pale edge and a violet void line
+    gunPart(c, D, () => { c.rect(-4, -1.6, 12, 3.2); });                                                           // handle
+    c.save(); c.strokeStyle = E; c.lineWidth = 0.7; c.beginPath(); for (let x = -3; x < 7; x += 2.4) { c.moveTo(x, -1.4); c.lineTo(x + 1.6, 1.4); } c.stroke(); c.restore(); // wrap
+    gunPart(c, PL, () => { c.ellipse(9, 0, 1.2, 3.2, 0, 0, Math.PI * 2); });                                       // guard
+    c.save(); c.strokeStyle = E; c.lineWidth = 0.6; c.beginPath(); c.ellipse(9, 0, 1.2, 3.2, 0, 0, Math.PI * 2); c.stroke(); c.restore();
+    c.save(); c.globalAlpha = 0.35; c.fillStyle = E; c.beginPath(); c.moveTo(10, -3.4); c.quadraticCurveTo(28, -6, 44, -6.4); c.lineTo(44, -2.6); c.quadraticCurveTo(28, 1.6, 10, 2.4); c.closePath(); c.fill(); c.restore(); // void aura
+    gunPart(c, D, () => { c.moveTo(10, -1.5); c.quadraticCurveTo(28, -3.4, 43, -4.6); c.lineTo(46, -4.4); c.quadraticCurveTo(29, 0.2, 10, 1.3); c.closePath(); }); // blade
+    edgeLine([10.5, 1.1, 20, 0.2, 30, -1.4, 45, -4.2], 0.8);                                                         // void line
+    c.save(); c.strokeStyle = W; c.lineWidth = 0.6; c.beginPath(); c.moveTo(10.5, 1.4); c.quadraticCurveTo(29, 0.6, 46, -4.3); c.stroke(); c.restore(); // pale cutting edge
+    c.fillStyle = glow; c.fillRect(-2, -0.4, 7, 0.8);
     return;
   }
   if (p.weapon === 'pistol') {
