@@ -117,8 +117,8 @@ function drawGunPreview(canvas, weapon) {
   const w = canvas.clientWidth || 130, h = canvas.clientHeight || 56;
   canvas.width = w * dpr; canvas.height = h * dpr;
   const c = canvas.getContext('2d');
-  const scale = (weapon === 'pistol' ? 4.2 : weapon === 'crystal' ? 2.05 : 2.6) * dpr;
-  c.setTransform(scale, 0, 0, scale, (weapon === 'pistol' ? 22 : weapon === 'crystal' ? 16 : 8) * dpr, h * dpr * (weapon === 'crystal' ? 0.3 : 0.36));
+  const scale = (weapon === 'pistol' ? 4.2 : weapon === 'crystal' ? 1.95 : 2.6) * dpr;
+  c.setTransform(scale, 0, 0, scale, (weapon === 'pistol' ? 22 : weapon === 'crystal' ? 18 : 8) * dpr, h * dpr * (weapon === 'crystal' ? 0.5 : 0.36));
   drawGun2D({ weapon, color: '#27e8ff', charging: false }, 0, c);
 }
 

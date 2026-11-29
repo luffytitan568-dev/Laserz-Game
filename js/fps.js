@@ -678,26 +678,57 @@ const FPS = (() => {
       gunPart(g, box(0.3, 0.45, 8), glow, -1.16, 1.35, -4.2, 0, 0);
       muzzle.position.set(0, 1.2, -10.9);
     } else if (weapon === 'crystal') {
-      // PRISM crystal rifle: dark alloy frame with faceted, glowing crystals (stock, core, magazine, barrel rings, tip)
-      const crystal = (c, e) => new THREE.MeshPhongMaterial({ color: c, emissive: e, emissiveIntensity: 0.6, specular: 0xffffff, shininess: 120, flatShading: true, transparent: true, opacity: 0.92 });
-      const ice = crystal(0x7fe7ff, 0x1b5cff), amethyst = crystal(0xa98bff, 0x5a2bff), shine = crystal(0xd6f9ff, 0x3f8cff);
-      const gem = (r, sx, sy, sz) => { const geo = new THREE.OctahedronGeometry(r, 0); geo.scale(sx, sy, sz); return geo; };
+      // PRISM crystal rifle ("Crystal Fury"): a dark purple-black frame overgrown with purple and blue crystal
+      // shards: a spiky cluster on top, a glowing diamond on each side, shards along the barrel, a crystal
+      // magazine, a big crystal fin for a stock and a crystal spear tip
+      const crystal = (c, e) => new THREE.MeshPhongMaterial({ color: c, emissive: e, emissiveIntensity: 0.7, specular: 0xffffff, shininess: 140, flatShading: true, transparent: true, opacity: 0.94 });
+      const violet = crystal(0x8a4dff, 0x4a14c8), indigo = crystal(0x6f3be0, 0x3a12a8), azure = crystal(0x7fa8ff, 0x2a3cff), pale = crystal(0xd6d0ff, 0x6a5cff);
+      const dark = toon(0x1a1428), plate = toon(0x2a2140), steel = toon(0x3a3352);
+      // a long crystal shard pointing along its local +y, then turned into place
+      const shard = (x, y, z, rx, rz, w, len, mat, ry = 0) => {
+        const geo = new THREE.OctahedronGeometry(1, 0); geo.scale(w, len, w * 0.8);
+        const m = new THREE.Mesh(geo, mat);
+        m.position.set(x, y, z); m.rotation.set(rx, ry, rz);
+        if (outline) { const o = new THREE.Mesh(geo, outlineMat); o.scale.setScalar(1 + outline / Math.max(1, w)); m.add(o); }
+        g.add(m);
+        return m;
+      };
       const hex = (r, len) => { const geo = new THREE.CylinderGeometry(r, r, len, 6); geo.rotateX(Math.PI / 2); geo.parameters = { radiusTop: r, radiusBottom: r, height: len }; return geo; };
-      const tip = new THREE.ConeGeometry(1.2, 5, 6); tip.rotateX(-Math.PI / 2);
-      gunPart(g, gem(1, 1.8, 3.2, 7.5), ice, 0, -0.6, 9.5, 0, outline);                   // crystal stock
-      gunPart(g, box(2.9, 3.8, 13), toon(0x232838), 0, 0, -2, 0, outline);                // receiver
-      gunPart(g, box(1.6, 0.8, 11), toon(METAL_LIGHT), 0, 2.3, -2, 0, outline * 0.6);     // top rail
-      gunPart(g, gem(1, 1.9, 1.5, 2.6), shine, 0, 0.3, -1.2, 0, outline * 0.6);           // glowing core (pokes out both sides)
-      gunPart(g, box(1.8, 4.2, 2), toon(0x1b1e27), 0, -3.1, 2.8, 0.35, outline);          // grip
-      gunPart(g, box(0.45, 1.3, 0.45), toon(METAL), 0, -2.1, 0.8, 0.3, 0);               // trigger
-      gunPart(g, gem(1, 1.3, 4.4, 1.9), amethyst, 0, -4.8, -5, 0.3, outline);             // crystal magazine
-      gunPart(g, hex(1, 15), toon(0x2b3142), 0, 0, -15.5, 0, outline * 0.6);              // hex barrel
-      for (const z of [-11, -15.5, -20]) gunPart(g, gem(1, 2.1, 2.1, 0.9), ice, 0, 0, z, 0, outline * 0.5); // crystal rings
-      gunPart(g, tip, shine, 0, 0, -25.4, 0, outline * 0.5);                              // crystal tip
-      gunPart(g, box(0.3, 0.5, 10), glow, 1.5, -0.6, -2, 0, 0);                           // neon strips
-      gunPart(g, box(0.3, 0.5, 10), glow, -1.5, -0.6, -2, 0, 0);
-      gunPart(g, box(0.25, 0.3, 13), glow, 0, 1.05, -15.5, 0, 0);
-      muzzle.position.set(0, 0, -28);
+      // frame
+      gunPart(g, box(3, 3.8, 14), dark, 0, 0, -2, 0, outline);                     // receiver
+      gunPart(g, box(3.4, 1.4, 10), plate, 0, 1.4, -2.5, 0, outline * 0.6);         // armour plating
+      gunPart(g, box(1.4, 1, 12), steel, 0, 2.6, -3, 0, outline * 0.6);             // top rail
+      gunPart(g, box(1.9, 4.6, 2.2), dark, 0, -3.3, 3, 0.35, outline);              // grip
+      gunPart(g, box(0.45, 1.3, 0.45), steel, 0, -2.2, 1, 0.3, 0);                 // trigger
+      gunPart(g, box(2.6, 2.4, 7), plate, 0, -0.6, -12, 0, outline);                // lower handguard
+      gunPart(g, hex(0.95, 16), dark, 0, 0.9, -17, 0, outline * 0.6);               // barrel
+      gunPart(g, hex(1.25, 1.4), steel, 0, 0.9, -24.6, 0, outline * 0.6);           // muzzle collar
+      gunPart(g, box(2.6, 3, 5), dark, 0, -0.2, 7.5, -0.1, outline);                // stock body
+      // glowing diamond set into each side of the receiver
+      for (const sx of [-1, 1]) shard(sx * 1.55, 0.2, -2, 0, 0, 1.7, 2.6, pale, Math.PI / 2).scale.z = 0.45;
+      // the spiky crystal cluster on top (tall in the middle, leaning out front and back)
+      const top = [[0, -2, 0, 1.6, 7, violet], [0.4, -0.2, -0.45, 1.2, 5.5, azure], [-0.4, -3.8, 0.45, 1.2, 5.8, indigo], [0.6, -5.4, 0.8, 1, 4.5, azure],
+        [-0.6, 1.4, -0.85, 1, 4.2, violet], [0.9, -2.6, 0.1, 0.8, 3.6, pale], [-0.9, -1.2, -0.25, 0.8, 3.8, azure], [0, 3, -1.1, 0.8, 3, indigo]];
+      for (const [x, z, lean, w, len, mat] of top) shard(x, 3 + len * 0.45, z, lean, x * 0.35, w, len, mat);
+      // shards along the barrel, swept back
+      for (const [z, up, len, mat] of [[-10, 1, 3, azure], [-14.5, 1, 2.6, violet], [-19, 1, 2.2, azure], [-12, -1, 2.6, violet], [-17, -1, 2.2, indigo]])
+        shard(0, 0.9 + up * (1 + len * 0.35), z, up * -0.9, 0, 0.6, len, mat);
+      // crystal magazine: a cluster pointing down and forward
+      shard(0, -5.2, -4.6, 0.35, 0, 1.4, 4.2, violet);
+      shard(0.5, -4.6, -6.2, 0.75, 0.2, 0.9, 3.4, azure);
+      shard(-0.5, -4.4, -3.2, -0.1, -0.2, 0.8, 3, indigo);
+      // crystal fin stock: a big blade sweeping back, with smaller shards
+      shard(0, 0.6, 11, -1.15, 0, 1.3, 7.5, violet).scale.x = 0.55;
+      shard(0, 3.4, 9.5, -0.55, 0, 0.9, 4.6, azure);
+      shard(0, -3.2, 10, -2.3, 0, 0.9, 4.2, indigo);
+      // crystal spear tip
+      shard(0, 0.9, -28.6, -Math.PI / 2, 0, 1.2, 4, pale);
+      shard(0, 0.9, -26.2, -Math.PI / 2, 0, 0.7, 2.2, violet, Math.PI / 4);
+      // neon strips in the team colour
+      gunPart(g, box(0.3, 0.5, 11), glow, 1.56, -0.9, -2, 0, 0);
+      gunPart(g, box(0.3, 0.5, 11), glow, -1.56, -0.9, -2, 0, 0);
+      gunPart(g, box(0.25, 0.3, 14), glow, 0, 1.95, -17, 0, 0);
+      muzzle.position.set(0, 0.9, -32.6);
     } else {
       gunPart(g, box(2.2, 3.2, 9), toon(WOOD), 0, -1.1, 7, -0.12, outline);              // stock
       gunPart(g, box(2.4, 4.4, 1.3), toon(WOOD_DARK), 0, -1.7, 11.5, -0.12, outline);     // butt plate
@@ -739,7 +770,7 @@ const FPS = (() => {
   /* ---------- first-person weapon ---------- */
   const VIEW = {
     rifle:  { pos: [4.3, -5.0, -7.6], scale: 0.36 },
-    crystal: { pos: [4.4, -5.2, -7.8], scale: 0.33 },
+    crystal: { pos: [4.4, -5.4, -7.9], scale: 0.29 },
     pistol: { pos: [3.4, -4.2, -7.4], scale: 0.5 },
     knife:  { pos: [5.2, -4.8, -8.5], scale: 0.42 },
   };
