@@ -73,7 +73,9 @@ const SKINS = { void: {
   // super charge key (C), at most one every `cd` seconds, then a `reload` s refill. Each use sends `cuts` void cuts at
   // once across the whole map, `fan` radians apart, crossing in an X. Every enemy on the map takes `dmg`; anyone within
   // `band` px of a cut line takes `lineDmg` instead (it doesn't stack). Walls are untouched.
-  slash: { dmg: 20, lineDmg: 70, band: 120, cd: 1.25, charges: 4, reload: 3, cuts: 2, fan: 0.16 },
+  // `windup`: seconds of the draw (pull the katana back to the hip while void energy charges, then a fast draw-slash)
+  // before the cuts release
+  slash: { dmg: 20, lineDmg: 70, band: 120, cd: 1.25, charges: 4, reload: 3, cuts: 2, fan: 0.16, windup: 0.3 },
   // the katana also blocks laser shots that come at you within `arc` radians of where you face, while it's out
   block: { arc: 1.1 },
   // VOID pistol: press super charge (C) with the pistol out: every enemy within `radius` px (800 px = 20 m) is pinned
@@ -307,7 +309,7 @@ function startMatch(cfg, attract) {
     const team = mode.teams ? (i % 2) : i;
     const color = mode.teams ? TEAM_COLORS[team] : FFA_COLORS[i % FFA_COLORS.length];
     const p = makePlayer(isHuman ? cfg.callsign : names[i % names.length], team, color, !isHuman, cfg.diff);
-    p.weapon = isHuman ? (cfg.weapon || 'rifle') : (i % 3 === 0 ? 'pistol' : 'rifle');
+    p.weapon = isHuman ? (cfg.weapon || 'rifle') : botWeapon(i);
     if (isHuman) p.skins = cleanSkins(cfg.skins);
     G.players.push(p);
     if (isHuman) G.human = p;
@@ -452,7 +454,7 @@ function spawnPlayer(p, initial) {
   p.x = best.x + rand(-6, 6); p.y = best.y + rand(-6, 6);
   p.spawnCount = (p.spawnCount || 0) + 1;
   p.mag = gunStats(p).mag; p.slot = 'gun'; p.superCd = 0; p.swingT = 0;
-  p.slashAmmo = SKINS.void.slash.charges; p.slashReloadT = 0;
+  p.slashAmmo = SKINS.void.slash.charges; p.slashReloadT = 0; p.slashWindT = 0;
   p.vx = p.vy = 0; p.z = p.vz = 0; p.falling = false; p.hp = p.maxHp; p.ammo = p.mag; p.reloadT = 0; p.overshield = 0; p.alive = true; p.spawnProt = initial ? 0 : CFG.SPAWN_PROT;
   p.heat = 0; p.overheated = false; p.charge = 0; p.charging = false; p.dashCd = 0; p.dashT = 0;
   p.power = { rapid: 0, rico: 0, haste: 0 }; p.damagers.clear(); p.streak = 0;
@@ -901,6 +903,7 @@ function updatePit(p, dt) {
 function gunStats(p) {
   // Lone Wolf / Bot Rush aimbots: 3 shots, 4 s reload. Everyone else uses their gun's stats, in every mode.
   if (isSurvival() && p.isBot) return { mag: SURV.BOT_MAG, reload: SURV.BOT_RELOAD, interval: aimLevel().fireInt, dmg: SURV.BODY_DMG };
+  if (p.isBot && p.weapon === 'crystal') return BOT_CRYSTAL;
   const w = WEAPONS[p.weapon] || WEAPONS.rifle;
   // VOID-skinned VK-47 / P9: bigger magazine and 4-shot bursts
   if ((p.weapon === 'rifle' || p.weapon === 'pistol') && skinOf(p, p.weapon) === 'void') {
@@ -910,6 +913,9 @@ function gunStats(p) {
   return w;
 }
 const voidGunCache = {};
+// Arena Tag bots: about 1 in 4 carries the crystal rifle, the rest a mix of rifles and pistols
+const botWeapon = i => (i % 4 === 3 ? 'crystal' : i % 3 === 0 ? 'pistol' : 'rifle');
+const BOT_CRYSTAL = Object.assign({}, WEAPONS.crystal, { mag: 20 });   // bots' crystal rifles hold 20 rounds
 // one shot from a gun: bots aim like real players, the crystal rifle's shots stray a little
 function gunShot(p, gs, rapid, aimbot) {
   const ang = p.ai ? botAimAngle(p) : gs.spread ? p.angle + randn() * gs.spread : null;
@@ -937,14 +943,22 @@ function updateWeapons(p, dt) {
     p.reloadT -= dt;
     if (p.reloadT <= 0) { p.reloadT = 0; p.ammo = p.mag; if (p === G.human) Sound.sfx.cooled(); }
   }
+  // VOID KATANA draw: release the cuts at the end of the wind-up (if the katana is still out)
+  if (p.slashWindT > 0) {
+    p.slashWindT -= dt;
+    if (p.slashWindT <= 0) { p.slashWindT = 0; if (p.alive && p.slot === 'knife' && G.state === 'playing') voidSlash(p); }
+  }
   // VOID KATANA ammo: its slash charges refill after a reload once they run out (even while it's put away)
   if (p.slashReloadT > 0) { p.slashReloadT -= dt; if (p.slashReloadT <= 0) { p.slashReloadT = 0; p.slashAmmo = SKINS.void.slash.charges; if (p === G.human) Sound.sfx.cooled(); } }
   // VOID skin abilities on the super charge key: katana -> VOID SLASH, pistol -> GRAVITY CRUSH
   const ability = voidAbility(p);
   if (ability && p.wantCharge && p.superCd <= 0 && !p.charging && G.state === 'playing') {
     if (ability === 'slash') {
-      if (p.slashAmmo > 0) {
-        voidSlash(p);
+      if (p.slashAmmo > 0 && !(p.slashWindT > 0)) {
+        // start the draw: the cuts release when the wind-up ends (see the top of updateWeapons)
+        p.slashWindT = SKINS.void.slash.windup;
+        netEvent({ k: 'vwind', s: p.id });
+        const a = audioFor(p.x, p.y); Sound.sfx.swap(a.v, a.pan);
         p.slashAmmo--;
         p.superCd = p.superMax = SKINS.void.slash.cd;
         if (p.slashAmmo <= 0) p.slashReloadT = SKINS.void.slash.reload;
@@ -1102,6 +1116,15 @@ function updateVoids(dt, guest) {
   for (const g of G.gravs) g.t -= dt;
   if (G.slashes.length) G.slashes = G.slashes.filter(s => s.t > 0);
   if (G.gravs.length) G.gravs = G.gravs.filter(g => g.t > 0);
+  // VOID KATANA wind-up: void energy spirals into the drawing player (online guests also run the timer, for the visuals)
+  for (const p of G.players) {
+    if (!(p.slashWindT > 0)) continue;
+    if (guest) p.slashWindT = Math.max(0, p.slashWindT - dt);
+    for (let i = 0; i < 3; i++) {
+      const a = Math.random() * TAU, r = rand(40, 90);
+      G.parts.push({ k: 's', x: p.x + Math.cos(a) * r, y: p.y + Math.sin(a) * r, z: p.z + rand(30, 80), vx: -Math.cos(a) * r * 5 - Math.sin(a) * 160, vy: -Math.sin(a) * r * 5 + Math.cos(a) * 160, vz: 0, life: 0.18, max: 0.18, size: rand(1.5, 2.6), color: Math.random() < 0.6 ? '#b06bff' : '#ffffff' });
+    }
+  }
   // pinned players: purple streaks pressing down on them
   for (const p of G.players) if (p.alive && p.pinT > 0 && Math.random() < 0.5) {
     G.parts.push({ k: 's', x: p.x + rand(-16, 16), y: p.y + rand(-16, 16), z: rand(80, 140), vx: 0, vy: 0, vz: -420, life: 0.3, max: 0.3, size: rand(1.5, 2.5), color: Math.random() < 0.5 ? '#b06bff' : '#e2c8ff' });

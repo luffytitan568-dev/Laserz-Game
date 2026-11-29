@@ -179,7 +179,7 @@ const Net = (() => {
     for (let i = 0; i < Math.min(st.bots, MAX_PLAYERS - humans.length); i++) {
       let team;
       if (teams) { team = counts[0] <= counts[1] ? 0 : 1; counts[team]++; } else team = roster.length;
-      roster.push({ name: names[i % names.length], gid: '', pid: '', kind: 'bot', team, weapon: i % 3 === 0 ? 'pistol' : 'rifle' });
+      roster.push({ name: names[i % names.length], gid: '', pid: '', kind: 'bot', team, weapon: botWeapon(i) });
     }
     roster.forEach((r, i) => { r.color = teams ? TEAM_COLORS[r.team] : FFA_COLORS[i % FFA_COLORS.length]; });
     const cfg = { mode: st.mode, map: st.map, minutes: st.minutes, diff: st.diff, timeOfDay: st.timeOfDay === 'day' ? 'day' : 'night' };
@@ -439,6 +439,13 @@ const Net = (() => {
       case 'go': G.emit('go'); break;
       case 'zone': G.emit('zone', e.o, !!e.c); break;
       case 'over': endMatch(); break;
+      case 'vwind': {
+        // a VOID KATANA draw started: play the wind-up (the cuts follow in a 'vslash' event)
+        const p = P(e.s); if (!p) return;
+        p.slashWindT = SKINS.void.slash.windup;
+        const a = audioFor(p.x, p.y); Sound.sfx.swap(a.v, a.pan);
+        break;
+      }
       case 'vslash': {
         const p = P(e.s); if (!p) return;
         if (p === G.human) p.superMax = SKINS.void.slash.cd;
