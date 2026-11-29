@@ -342,7 +342,10 @@ function showLogin() {
   const errEl = $('gsi-error');
   errEl.classList.add('hidden');
   GoogleAuth.render($('gsi-btn'), payload => {
+    const prev = Profile.current;
     Profile.fromGoogle(payload);
+    // signing in from a guest profile: bring its stats along (unless this Google account already has some)
+    if (prev && prev.provider === 'guest' && prev.id !== Profile.current.id) carryOver(prev.id, Profile.current.id);
     afterLogin(true);
   }, msg => { errEl.textContent = msg; errEl.classList.remove('hidden'); }).then(rendered => {
     $('gsi-missing').classList.toggle('hidden', rendered);
@@ -357,6 +360,14 @@ $('guest-go').addEventListener('click', () => {
   afterLogin(true);
 });
 $('guest-name').addEventListener('keydown', e => { if (e.code === 'Enter') { e.stopPropagation(); $('guest-go').click(); } });
+function carryOver(from, to) {
+  for (const k of ['hist.', 'career.']) {
+    const old = store.get(k + from, null);
+    if (old != null && store.get(k + to, null) == null) store.set(k + to, old);
+  }
+}
+// guests can switch to Google from the dashboard (the login page is skipped once you've signed in)
+$('pf-google').addEventListener('click', () => { Sound.init(); Sound.sfx.uiSelect(); if (Net.role) Net.leave(); showLogin(); });
 function afterLogin(fresh) {
   loadCareer();
   refreshCareer();
@@ -389,6 +400,7 @@ function renderDashboard() {
   $('tab-stats').classList.toggle('hidden', dashTab !== 'stats');
   $('pf-avatar').innerHTML = avatarHtml(prof);
   $('pf-name').textContent = prof.name;
+  $('pf-google').classList.toggle('hidden', prof.provider !== 'guest' || !GoogleAuth.clientId);
   $('pf-id').textContent = prof.id;
   $('online-id').textContent = prof.id;
   if (dashTab === 'stats') { StatsView.render($('tab-stats')); return; }
