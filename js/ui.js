@@ -919,8 +919,16 @@ function updateAmmoHud(h) {
   const st = gunStats(h);
   const reloading = h.reloadT > 0;
   const rapid = h.power.rapid > 0;
-  setText('heat-label', knife ? 'KNIFE' : (isSurvival() ? (WEAPONS[h.weapon] || WEAPONS.rifle).short : st.name || 'GUN'));
-  if (knife) {
+  const voidKnife = knife && skinOf(h, 'knife') === 'void';
+  setText('heat-label', voidKnife ? 'VOID KNIFE' : knife ? 'KNIFE' : (isSurvival() ? (WEAPONS[h.weapon] || WEAPONS.rifle).short : st.name || 'GUN'));
+  if (voidKnife) {
+    // the VOID knife has no normal slashes: show the VOID SLASH reload instead
+    const f = clamp(1 - h.superCd / (h.superMax || SKINS.void.slash.cd), 0, 1);
+    setText('ammo-now', String(SKINS.void.slash.cuts)); setText('ammo-max', 'CUTS · PRESS ' + keyLabel(settings.binds.charge));
+    setStyle('heat-fill', 'width', (f * 100) + '%');
+    setText('heat-state', h.superCd <= 0 ? 'READY' : `RELOADING ${h.superCd.toFixed(1)}s`);
+    $('heat-state').className = h.superCd <= 0 ? '' : 'hot';
+  } else if (knife) {
     const f = 1 - Math.min(1, h.fireCd / KNIFE.interval);
     setText('ammo-now', '∞'); setText('ammo-max', 'UNLIMITED');
     setStyle('heat-fill', 'width', (f * 100) + '%');
