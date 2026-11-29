@@ -153,6 +153,16 @@ You carry a **gun** (`1`) and a **knife** (`3`, or `2`). The ammo panel at the b
 - **Knife:** a short-range slash in front of you. You move 15% faster with it out, and it doesn't show you on the enemy radar.
 - **Crystals (power-ups):** picking up any crystal restores your vest to full, fills your magazine and makes super charge ready to fire, on top of its own effect. Rapid also gives infinite ammo for 8 s.
 
+### Skins
+
+Each weapon (VK-47, P9 and knife) can wear a skin, picked separately in **SKINS** on the setup screen. Skins **unlock at 100 total tags**; until then the setup screen shows your progress, and you get a notice when they unlock. Other players see your skins online.
+
+| Skin | Look | Effect |
+| --- | --- | --- |
+| **VOID** | black faceted metal with glowing purple edges. The rifle has the "Void Requiem" void-eye ring, curved blade stock and spikes; the pistol has a glowing slot; the knife has a big glowing violet blade | a **super charge** fired from a VOID gun opens a **void** where it lands. For about 2 seconds it sucks in enemies within **10 m** (400 px) and deals 40 damage per second to them. Tags it causes show **VOIDED** |
+
+The void's reach, pull strength, damage and duration are in `SKINS.void` at the top of `js/game.js`. 40 px is about 1 m, and the arenas are about 60 by 40 m.
+
 Pick your gun on the setup screen or in the online lobby. The guns and the knife are drawn cel-shaded with black outlines and a neon strip in your team colour. Bots carry a mix of rifles and pistols.
 
 ## First person

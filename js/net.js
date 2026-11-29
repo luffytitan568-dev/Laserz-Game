@@ -80,7 +80,7 @@ const Net = (() => {
       api.myPid = id;
       api.lobby = {
         hostId: profile.id,
-        players: [{ pid: id, name: profile.name, gid: profile.id, team: 0, host: true, avatar: profile.picture || '', weapon: profile.weapon || 'rifle' }],
+        players: [{ pid: id, name: profile.name, gid: profile.id, team: 0, host: true, avatar: profile.picture || '', weapon: profile.weapon || 'rifle', skins: cleanSkins(profile.skins) }],
         settings: Object.assign({ mode: 'tdm', map: 'foundry', minutes: 5, bots: 4, diff: 'veteran' }, opts.settings || {}),
         public: pub,
       };
@@ -118,7 +118,7 @@ const Net = (() => {
         pid: conn.peer, name: String(msg.name || 'GUEST').slice(0, 12).toUpperCase(),
         gid: normalizeCode(msg.gid) || '', team: teams[0] <= teams[1] ? 0 : 1, host: false,
         avatar: typeof msg.avatar === 'string' && msg.avatar.startsWith('https://') ? msg.avatar : '',
-        weapon: WEAPONS[msg.weapon] ? msg.weapon : 'rifle',
+        weapon: WEAPONS[msg.weapon] ? msg.weapon : 'rifle', skins: cleanSkins(msg.skins),
       });
       pushLobby();
     } else if (msg.t === 'weapon') {
@@ -173,7 +173,7 @@ const Net = (() => {
     const teams = st.mode !== 'ffa';
     const roster = [];
     const humans = api.lobby.players.slice();
-    humans.forEach((h, i) => roster.push({ name: h.name, gid: h.gid, pid: h.pid, kind: h.host ? 'host' : 'remote', team: teams ? h.team : i, weapon: h.weapon || 'rifle' }));
+    humans.forEach((h, i) => roster.push({ name: h.name, gid: h.gid, pid: h.pid, kind: h.host ? 'host' : 'remote', team: teams ? h.team : i, weapon: h.weapon || 'rifle', skins: cleanSkins(h.skins) }));
     const names = BOT_NAMES.slice().sort(() => Math.random() - 0.5);
     const counts = [0, 1].map(t => roster.filter(r => r.team === t).length);
     for (let i = 0; i < Math.min(st.bots, MAX_PLAYERS - humans.length); i++) {
@@ -205,12 +205,12 @@ const Net = (() => {
   const guestProfile = msg => ({
     name: String(msg.name || 'GUEST').slice(0, 12).toUpperCase(), gid: normalizeCode(msg.gid) || '',
     avatar: typeof msg.avatar === 'string' && msg.avatar.startsWith('https://') ? msg.avatar : '',
-    weapon: WEAPONS[msg.weapon] ? msg.weapon : 'rifle',
+    weapon: WEAPONS[msg.weapon] ? msg.weapon : 'rifle', skins: cleanSkins(msg.skins),
   });
   // the roster as it is right now (same order as when the match started)
   function currentRoster() {
     return G.byId.map(p => ({
-      name: p.name, gid: p.gid || '', pid: p.pid || '', team: p.team, weapon: p.weapon, color: p.color,
+      name: p.name, gid: p.gid || '', pid: p.pid || '', team: p.team, weapon: p.weapon, skins: cleanSkins(p.skins), color: p.color,
       kind: p === G.human ? 'host' : p.remote ? 'remote' : 'bot',
     }));
   }
@@ -223,16 +223,16 @@ const Net = (() => {
     bots.sort((a, b) => (teams ? humans(a.team) - humans(b.team) : 0) || a.tags - b.tags);
     const p = bots[0], g = guestProfile(msg);
     p.isBot = false; p.ai = null; p.remote = true; p.left = false;
-    p.pid = conn.peer; p.gid = g.gid; p.name = g.name; p.weapon = g.weapon;
+    p.pid = conn.peer; p.gid = g.gid; p.name = g.name; p.weapon = g.weapon; p.skins = g.skins;
     p.tags = p.deaths = p.assists = p.shots = p.hitsLanded = p.streak = p.bestStreak = p.headshots = 0; p.zoneTime = 0;
     p.wantFire = p.wantCharge = false;
     spawnPlayer(p, false);
     conns.set(conn.peer, conn);
     api.lobby.players = api.lobby.players.filter(q => q.pid !== conn.peer);
-    api.lobby.players.push({ pid: conn.peer, name: g.name, gid: g.gid, team: teams ? p.team : 0, host: false, avatar: g.avatar, weapon: g.weapon });
+    api.lobby.players.push({ pid: conn.peer, name: g.name, gid: g.gid, team: teams ? p.team : 0, host: false, avatar: g.avatar, weapon: g.weapon, skins: g.skins });
     broadcast({ t: 'lobby', lobby: api.lobby });
     send(conn, { t: 'start', cfg: api.cfg, roster: currentRoster(), me: p.id, late: true });
-    netEvent({ k: 'who', i: p.id, name: p.name, gid: p.gid, bot: 0 });
+    netEvent({ k: 'who', i: p.id, name: p.name, gid: p.gid, bot: 0, w: p.weapon, sk: p.skins });
     G.emit('netjoin', p);
   }
   // a player left mid-match: a bot takes their slot so the teams stay even
@@ -242,7 +242,8 @@ const Net = (() => {
     const tmp = makePlayer(name, p.team, p.color, true, G.cfg.diff);
     p.isBot = true; p.remote = false; p.left = false; p.ai = tmp.ai; p.diff = tmp.diff;
     p.pid = ''; p.gid = ''; p.name = name; p.wantFire = p.wantCharge = false;
-    netEvent({ k: 'who', i: p.id, name, gid: '', bot: 1 });
+    p.weapon = 'rifle'; p.skins = cleanSkins(null); p.mag = Math.min(p.mag, WEAPONS.rifle.mag); p.ammo = Math.min(p.ammo, p.mag);
+    netEvent({ k: 'who', i: p.id, name, gid: '', bot: 1, w: 'rifle', sk: '' });
   }
 
   function applyGuestInput(pid, m) {
@@ -318,7 +319,7 @@ const Net = (() => {
       api.myPid = id;
       const conn = peer.connect(target, { serialization: 'json', reliable: true });
       hostConn = conn;
-      conn.on('open', () => send(conn, { t: 'hello', name: profile.name, gid: profile.id, avatar: profile.picture || '', weapon: profile.weapon || 'rifle' }));
+      conn.on('open', () => send(conn, { t: 'hello', name: profile.name, gid: profile.id, avatar: profile.picture || '', weapon: profile.weapon || 'rifle', skins: cleanSkins(profile.skins) }));
       conn.on('data', msg => {
         if (msg && msg.t === 'deny') { clearTimeout(timer); fail(msg.reason || 'The host refused the connection.', 'deny'); return; }
         if (msg && (msg.t === 'lobby' || msg.t === 'start') && !settled) { settled = true; clearTimeout(timer); setStatus('online'); if (msg.t === 'lobby') api.lobby = msg.lobby; resolve(api.lobby); }
@@ -436,11 +437,20 @@ const Net = (() => {
       case 'go': G.emit('go'); break;
       case 'zone': G.emit('zone', e.o, !!e.c); break;
       case 'over': endMatch(); break;
+      case 'void': {
+        // a VOID skin super charge opened a void: show it and let it pull us (the host deals the damage)
+        const o = P(e.o); if (!o) return;
+        G.voids.push({ x: e.x, y: e.y, z: e.z, owner: o, t: SKINS.void.time, max: SKINS.void.time, tick: 0 });
+        voidFx(e.x, e.y, e.z);
+        break;
+      }
       case 'who': {
         // someone joined mid-match (took over a bot) or left (a bot took over)
         const p = P(e.i); if (!p || p === G.human) return;
         const was = p.name;
         p.name = e.name; p.gid = e.gid; p.isBot = !!e.bot;
+        if (e.w && WEAPONS[e.w]) p.weapon = e.w;
+        p.skins = cleanSkins(e.sk);
         G.emit(e.bot ? 'netleave' : 'netjoin', p, was);
         break;
       }

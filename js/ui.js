@@ -8,7 +8,7 @@ const store = {
   set(k, v) { try { localStorage.setItem('laserz.' + k, JSON.stringify(v)); Vault.touch(); } catch (e) { /* storage unavailable */ } },
 };
 
-const setup = Object.assign({ version: 1, view: 'top', weapon: 'rifle', callsign: 'OPERATOR', mode: 'tdm', map: 'foundry', diff: 'veteran', aimLevel: 'noob', players: 8, minutes: 5 }, store.get('setup', {}));
+const setup = Object.assign({ version: 1, view: 'top', weapon: 'rifle', callsign: 'OPERATOR', mode: 'tdm', map: 'foundry', diff: 'veteran', aimLevel: 'noob', skins: {}, players: 8, minutes: 5 }, store.get('setup', {}));
 const settings = Object.assign({ binds: {}, master: 80, sfx: 80, music: 45, sens: 40, headGlow: true, shake: true, voice: true, bloom: true, fps: false }, store.get('settings', {}));
 /* ---------------------------- key binds ---------------------------- */
 const BIND_DEFAULTS = { jump: 'KeyZ', dash: 'KeyX', charge: 'KeyC', reload: 'KeyR', gun: 'Digit1', knife: 'Digit3', map: 'KeyM' };
@@ -107,19 +107,40 @@ function initMenu() {
 const crystalUnlocked = () => (career.tags || 0) >= WEAPONS.crystal.unlockTags;
 // the gun you actually carry: a locked crystal rifle falls back to the VK-47
 const myWeapon = () => (setup.weapon === 'crystal' && !crystalUnlocked()) || !WEAPONS[setup.weapon] ? 'rifle' : setup.weapon;
+/* Weapon skins (VOID) unlock after 100 career tags; until then everything uses the standard look. */
+const skinsUnlocked = () => (career.tags || 0) >= SKINS.void.unlockTags;
+const mySkins = () => skinsUnlocked() ? cleanSkins(setup.skins) : cleanSkins(null);
+function refreshSkins() {
+  const open = skinsUnlocked(), need = SKINS.void.unlockTags, sk = mySkins();
+  $('skins-note').textContent = open ? 'pick a look for each weapon' : `🔒 unlock at ${need} tags (${Math.min(career.tags || 0, need)} / ${need})`;
+  document.querySelectorAll('#skin-rows .skin-row').forEach(row => {
+    const w = row.dataset.w;
+    row.querySelectorAll('button').forEach(b => { b.classList.toggle('active', b.dataset.v === sk[w]); b.classList.toggle('locked', b.dataset.v === 'void' && !open); });
+    drawGunPreview(row.querySelector('canvas'), w, sk[w]);
+  });
+  document.querySelectorAll('#weapon-cards .card').forEach(c => drawGunPreview(c.querySelector('canvas'), c.dataset.weapon, sk[c.dataset.weapon] || ''));
+}
+document.querySelectorAll('#skin-rows .skin-row').forEach(row => row.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+  if (b.dataset.v === 'void' && !skinsUnlocked()) {
+    const left = SKINS.void.unlockTags - (career.tags || 0);
+    toast(`TAG ${left} MORE TIME${left === 1 ? '' : 'S'} TO UNLOCK VOID SKINS`); Sound.sfx.ui(); return;
+  }
+  setup.skins = Object.assign({}, setup.skins, { [row.dataset.w]: b.dataset.v }); saveSetup(); refreshSkins(); Sound.sfx.uiSelect();
+})));
 function lockedToast() {
   const left = WEAPONS.crystal.unlockTags - (career.tags || 0);
   toast(`TAG ${left} MORE TIME${left === 1 ? '' : 'S'} TO UNLOCK THE CRYSTAL RIFLE`);
   Sound.sfx.ui();
 }
-function drawGunPreview(canvas, weapon) {
+function drawGunPreview(canvas, weapon, skin = '') {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const w = canvas.clientWidth || 130, h = canvas.clientHeight || 56;
   canvas.width = w * dpr; canvas.height = h * dpr;
   const c = canvas.getContext('2d');
   const scale = (weapon === 'pistol' ? 4.2 : weapon === 'crystal' ? 1.95 : 2.6) * dpr;
   c.setTransform(scale, 0, 0, scale, (weapon === 'pistol' ? 22 : weapon === 'crystal' ? 18 : 8) * dpr, h * dpr * (weapon === 'crystal' ? 0.5 : 0.36));
-  drawGun2D({ weapon, color: '#27e8ff', charging: false }, 0, c);
+  if (weapon === 'knife') c.setTransform(3.4 * dpr, 0, 0, 3.4 * dpr, 12 * dpr, h * dpr * 0.55);
+  drawGun2D({ weapon, color: '#27e8ff', charging: false, slot: weapon === 'knife' ? 'knife' : 'gun', swingT: 0, skins: { [weapon]: skin } }, 0, c);
 }
 
 const AIM_DESC = {
@@ -148,6 +169,7 @@ function refreshMenu() {
   document.querySelectorAll('#weapon-cards .card').forEach(c => c.classList.toggle('active', c.dataset.weapon === myWeapon()));
   const unlocked = crystalUnlocked(), need = WEAPONS.crystal.unlockTags;
   document.querySelector('#weapon-cards .card.crystal').classList.toggle('locked', !unlocked);
+  refreshSkins();
   $('crystal-note').textContent = unlocked ? '50 rounds. Every click fires a burst of 5.' : `LOCKED · TAG ${need} TIMES TO UNLOCK (${Math.min(career.tags, need)} / ${need})`;
   $('bots-val').textContent = setup.players;
   // version 1 = Arena Tag, 2 = Lone Wolf, 3 = Bot Rush
@@ -226,7 +248,7 @@ function deploy() {
   if (!FPS.ready) { show3DError(); return; }
   G.view = 'fps';
   lockPointer();
-  G.startMatch({ mode, map: setup.map, diff: setup.diff, aimLevel: setup.aimLevel, players: setup.players, minutes: setup.minutes, callsign: setup.callsign, weapon: myWeapon() }, false);
+  G.startMatch({ mode, map: setup.map, diff: setup.diff, aimLevel: setup.aimLevel, players: setup.players, minutes: setup.minutes, callsign: setup.callsign, weapon: myWeapon(), skins: mySkins() }, false);
   Sound.playMusic('battle');
   hudInit();
 }
@@ -482,14 +504,14 @@ function setOnlineStatus(msg, kind) {
 $('host-btn').addEventListener('click', async () => {
   Sound.init(); Sound.sfx.uiSelect();
   setOnlineStatus('Opening a lobby…');
-  try { await Net.host(Object.assign({}, Profile.current, { weapon: myWeapon() })); setOnlineStatus(''); openLobby(); }
+  try { await Net.host(Object.assign({}, Profile.current, { weapon: myWeapon(), skins: mySkins() })); setOnlineStatus(''); openLobby(); }
   catch (e) { setOnlineStatus(e.message, 'error'); }
 });
 async function joinFromInput() {
   Sound.init(); Sound.sfx.uiSelect();
   const code = $('join-code').value;
   setOnlineStatus('Connecting to ' + (Net.normalizeCode(code) || code) + '…');
-  try { await Net.join(code, Object.assign({}, Profile.current, { weapon: myWeapon() })); setOnlineStatus(''); if (!Net.inMatch) openLobby(); }
+  try { await Net.join(code, Object.assign({}, Profile.current, { weapon: myWeapon(), skins: mySkins() })); setOnlineStatus(''); if (!Net.inMatch) openLobby(); }
   catch (e) { setOnlineStatus(e.message, 'error'); }
 }
 
@@ -505,7 +527,7 @@ async function quickMatch(say) {
   quickBusy = true;
   Sound.init(); Sound.sfx.uiSelect();
   try {
-    const r = await Net.quickMatch(Object.assign({}, Profile.current, { weapon: myWeapon() }), onlinePrefs(), msg => say(msg));
+    const r = await Net.quickMatch(Object.assign({}, Profile.current, { weapon: myWeapon(), skins: mySkins() }), onlinePrefs(), msg => say(msg));
     say('');
     if (r.joined && !Net.inMatch) openLobby();
   } catch (e) { say(e.message, 'error'); }
@@ -522,7 +544,7 @@ $('setup-host').addEventListener('click', async () => {
   Sound.init(); Sound.sfx.uiSelect();
   setupOnlineStatus('Opening a lobby…');
   const settings = Object.assign(onlinePrefs(), { bots: clamp(setup.players - 1, 0, 10) });
-  try { await Net.host(Object.assign({}, Profile.current, { weapon: myWeapon() }), { settings }); setupOnlineStatus(''); openLobby(); }
+  try { await Net.host(Object.assign({}, Profile.current, { weapon: myWeapon(), skins: mySkins() }), { settings }); setupOnlineStatus(''); openLobby(); }
   catch (e) { setupOnlineStatus(e.message, 'error'); }
 });
 // someone joined a running match (took over a bot) or left it (a bot took over)
@@ -1090,6 +1112,8 @@ G.on('over', result => {
   recordMatch(result);
   const tagsNow = summarize(History.all()).tags, need = WEAPONS.crystal.unlockTags;
   if (tagsBefore < need && tagsNow >= need) setTimeout(() => { toast('NEW WEAPON UNLOCKED · PRISM CRYSTAL RIFLE'); Sound.sfx.streak(); }, 2200);
+  const needSkin = SKINS.void.unlockTags;
+  if (tagsBefore < needSkin && tagsNow >= needSkin) setTimeout(() => { toast('VOID SKINS UNLOCKED · PICK THEM ON THE SETUP SCREEN'); Sound.sfx.streak(); }, 4200);
   if (Net.role) Net.endMatch();
   const online = !!(Net.role && Net.lobby);
   $('btn-rematch').textContent = online ? 'BACK TO LOBBY' : 'PLAY AGAIN';
