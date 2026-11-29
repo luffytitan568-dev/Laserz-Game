@@ -8,7 +8,7 @@ const store = {
   set(k, v) { try { localStorage.setItem('laserz.' + k, JSON.stringify(v)); Vault.touch(); } catch (e) { /* storage unavailable */ } },
 };
 
-const setup = Object.assign({ version: 1, view: 'top', weapon: 'rifle', callsign: 'OPERATOR', mode: 'tdm', map: 'foundry', diff: 'veteran', aimLevel: 'noob', skins: {}, players: 8, minutes: 5 }, store.get('setup', {}));
+const setup = Object.assign({ version: 1, view: 'top', weapon: 'rifle', callsign: 'OPERATOR', mode: 'tdm', map: 'foundry', diff: 'veteran', aimLevel: 'noob', skins: {}, timeOfDay: 'night', players: 8, minutes: 5 }, store.get('setup', {}));
 const settings = Object.assign({ binds: {}, master: 80, sfx: 80, music: 45, sens: 40, headGlow: true, shake: true, voice: true, bloom: true, fps: false }, store.get('settings', {}));
 /* ---------------------------- key binds ---------------------------- */
 const BIND_DEFAULTS = { jump: 'KeyZ', dash: 'KeyX', charge: 'KeyC', reload: 'KeyR', gun: 'Digit1', knife: 'Digit3', map: 'KeyM' };
@@ -90,6 +90,8 @@ function initMenu() {
   requestAnimationFrame(() => document.querySelectorAll('#weapon-cards .card').forEach(c => drawGunPreview(c.querySelector('canvas'), c.dataset.weapon)));
   segment('diff-seg', 'diff', v => v);
   segment('aim-seg', 'aimLevel', v => v);
+  // morning / night: the menu's demo match behind the setup screen switches too, as a preview
+  document.querySelectorAll('#tod-seg button').forEach(b => b.addEventListener('click', () => { setup.timeOfDay = b.dataset.v; saveSetup(); refreshMenu(); Sound.sfx.uiSelect(); restartAttract(); }));
   segment('time-seg', 'minutes', v => +v);
 
   const bots = $('bots');
@@ -160,6 +162,7 @@ function refreshMenu() {
   document.querySelectorAll('#map-cards .card').forEach(c => c.classList.toggle('active', c.dataset.map === setup.map));
   document.querySelectorAll('#diff-seg button').forEach(b => b.classList.toggle('active', b.dataset.v === setup.diff));
   document.querySelectorAll('#time-seg button').forEach(b => b.classList.toggle('active', +b.dataset.v === setup.minutes));
+  document.querySelectorAll('#tod-seg button').forEach(b => b.classList.toggle('active', b.dataset.v === (setup.timeOfDay || 'night')));
   if (!AIMBOT_LEVELS[setup.aimLevel]) setup.aimLevel = 'noob';
   const L = AIMBOT_LEVELS[setup.aimLevel];
   document.querySelectorAll('#aim-seg button').forEach(b => b.classList.toggle('active', b.dataset.v === setup.aimLevel));
@@ -232,7 +235,7 @@ const inMenus = () => screen === 'login' || screen === 'dash' || screen === 'men
 function restartAttract() {
   if (!inMenus()) return;
   const n = setup.mode === 'ffa' ? 8 : 8;
-  G.startMatch({ mode: setup.mode, map: setup.map, diff: 'elite', players: n, minutes: 99, callsign: 'CPU' }, true);
+  G.startMatch({ mode: setup.mode, map: setup.map, diff: 'elite', players: n, minutes: 99, callsign: 'CPU', timeOfDay: setup.timeOfDay }, true);
 }
 
 function deploy() {
@@ -248,7 +251,7 @@ function deploy() {
   if (!FPS.ready) { show3DError(); return; }
   G.view = 'fps';
   lockPointer();
-  G.startMatch({ mode, map: setup.map, diff: setup.diff, aimLevel: setup.aimLevel, players: setup.players, minutes: setup.minutes, callsign: setup.callsign, weapon: myWeapon(), skins: mySkins() }, false);
+  G.startMatch({ mode, map: setup.map, diff: setup.diff, aimLevel: setup.aimLevel, players: setup.players, minutes: setup.minutes, callsign: setup.callsign, weapon: myWeapon(), skins: mySkins(), timeOfDay: setup.timeOfDay }, false);
   Sound.playMusic('battle');
   hudInit();
 }
@@ -519,7 +522,7 @@ async function joinFromInput() {
    with your setup. Other players can join a running match: they take over a bot. */
 const ARENA_MODES = ['tdm', 'ffa', 'zone'];
 function onlinePrefs() {
-  return { mode: ARENA_MODES.includes(setup.mode) ? setup.mode : 'tdm', map: setup.map, minutes: setup.minutes, diff: setup.diff === 'insane' ? 'elite' : setup.diff };
+  return { mode: ARENA_MODES.includes(setup.mode) ? setup.mode : 'tdm', map: setup.map, minutes: setup.minutes, diff: setup.diff === 'insane' ? 'elite' : setup.diff, timeOfDay: setup.timeOfDay };
 }
 let quickBusy = false;
 async function quickMatch(say) {
@@ -588,7 +591,7 @@ function renderLobby() {
     : L.players.map(row).join('') + bots;
   $('lb-players').querySelectorAll('.lbp-swap').forEach(b => b.addEventListener('click', () => Net.swapTeam(b.dataset.pid)));
   const segSet = (id, v) => document.querySelectorAll(`#${id} button`).forEach(b => { b.classList.toggle('active', b.dataset.v === String(v)); b.disabled = !host && id !== 'lb-view' && id !== 'lb-weapon'; });
-  segSet('lb-mode', st.mode); segSet('lb-map', st.map); segSet('lb-time', st.minutes); segSet('lb-diff', st.diff);
+  segSet('lb-mode', st.mode); segSet('lb-map', st.map); segSet('lb-time', st.minutes); segSet('lb-diff', st.diff); segSet('lb-tod', st.timeOfDay || 'night');
   const meL = L.players.find(p => p.pid === Net.myPid);
   segSet('lb-weapon', meL && meL.weapon ? meL.weapon : myWeapon());
   const cb = document.querySelector('#lb-weapon button[data-v="crystal"]');
@@ -599,7 +602,7 @@ function renderLobby() {
 }
 // lobby arena buttons come from the map list
 $('lb-map').innerHTML = Object.keys(MAP_DEFS).map(k => `<button data-v="${k}">${esc(MAP_DEFS[k].name)}</button>`).join('');
-[['lb-mode', 'mode', v => v], ['lb-map', 'map', v => v], ['lb-time', 'minutes', v => +v], ['lb-diff', 'diff', v => v]].forEach(([id, key, conv]) => {
+[['lb-mode', 'mode', v => v], ['lb-map', 'map', v => v], ['lb-time', 'minutes', v => +v], ['lb-diff', 'diff', v => v], ['lb-tod', 'timeOfDay', v => v]].forEach(([id, key, conv]) => {
   document.querySelectorAll(`#${id} button`).forEach(b => b.addEventListener('click', () => {
     if (Net.role !== 'host') return;
     Sound.sfx.uiSelect(); Net.setSettings({ [key]: conv(b.dataset.v) });
@@ -935,7 +938,15 @@ function updateAmmoHud(h) {
   $('slot-gun').classList.toggle('active', !knife);
   $('slot-knife').classList.toggle('active', knife);
   // super charge ability: fills while charging, then refills over the cooldown
-  const cp = h.charging ? h.charge : 1 - h.superCd / CFG.SUPER_CD;
+  const cp = h.charging ? h.charge : clamp(1 - h.superCd / (h.superMax || CFG.SUPER_CD), 0, 1);
+  const ab = voidAbility(h);
+  setText('ab-charge-name', ab === 'slash' ? 'VOID SLASH' : ab === 'gravity' ? 'GRAVITY CRUSH' : 'SUPER CHARGE');
+  $('ab-charge').classList.toggle('void', !!ab);
+  // pinned by an enemy's GRAVITY CRUSH
+  const pinned = h.alive && h.pinT > 0;
+  $('grav-lock').classList.toggle('hidden', !pinned);
+  if (pinned) setText('grav-t', h.pinT.toFixed(1) + 's');
+  $('fx-void').classList.toggle('pinned', pinned);
   setStyle('ab-charge', '--p', cp.toFixed(3));
   $('ab-charge').classList.toggle('ready', h.superCd <= 0 && !h.charging);
   $('ab-charge').classList.toggle('charging', h.charging);
@@ -1040,6 +1051,18 @@ G.on('waveClear', w => {
   announce('WAVE CLEARED', `VEST RESTORED · NEXT WAVE IN ${SURV.WAVE_BREAK}`, '#b6ff3b', 4, 'wave cleared');
   Sound.sfx.streak();
 });
+// VOID abilities flash the screen purple
+G.on('voidflash', kind => {
+  if (G.attract) return;
+  const f = $('fx-void');
+  f.classList.remove('flash', 'flash-slash'); void f.offsetWidth;
+  f.classList.add(kind === 'slash' ? 'flash-slash' : 'flash');
+  // the whole 3D view snaps to an inverted flash, then drains to black and white for a moment
+  const gl = document.getElementById('gl');
+  gl.classList.remove('void-bw'); void gl.offsetWidth; gl.classList.add('void-bw');
+  clearTimeout(voidBwTimer); voidBwTimer = setTimeout(() => gl.classList.remove('void-bw'), 1300);
+});
+let voidBwTimer = null;
 G.on('perf', what => { if (what === 'bloom-off') toast('GLOW TURNED OFF FOR SMOOTHER PLAY · SETTINGS TO TURN IT BACK ON'); });
 G.on('power', t => { announce(POWERS[t].label, 'VEST · AMMO · SUPER CHARGE RESTORED', POWERS[t].color, 1); });
 G.on('hurt', () => {

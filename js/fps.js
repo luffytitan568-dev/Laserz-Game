@@ -291,14 +291,43 @@ const FPS = (() => {
     ice:   { sky: 0xcfefff, ground: 0x10263a, hemi: 0.7, sun: 0xe8f8ff, sunI: 0.45 },
     space: { sky: 0x9fb0ff, ground: 0x080a14, hemi: 0.95, sun: 0xffffff, sunI: 0.6 },
   };
-  let stars = null;
+  /* MORNING (picked on the setup screen): a sunrise sky, bright light and a light haze instead of the night look.
+     horizon/top: sky colours, fog: haze colour per arena style */
+  const MORNING = {
+    neon:  { top: 0x4f95ff, horizon: 0xffd2b0, fog: 0xc4d8f5, hemi: 1.25, sunI: 0.95 },
+    retro: { top: 0x3f8cff, horizon: 0xffe0b8, fog: 0xc9e2ff, hemi: 1.1, sunI: 0.85 },
+    war:   { top: 0x6aa6e8, horizon: 0xffc888, fog: 0xe6cfa4, hemi: 1.15, sunI: 0.9 },
+    ice:   { top: 0x6fb8ff, horizon: 0xfff0dc, fog: 0xd6e8fa, hemi: 0.62, sunI: 0.5 },   // ice is bright already
+    space: { top: 0x5a6cff, horizon: 0xffb8d8, fog: 0xc8c4f0, hemi: 1.2, sunI: 0.9 },
+  };
+  let stars = null, skyDome = null;
+  function makeSkyDome() {
+    const geo = new THREE.SphereGeometry(4200, 32, 16);
+    const mat = new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false, fog: false,
+      uniforms: { top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() } },
+      vertexShader: 'varying float h; void main() { h = normalize(position).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'uniform vec3 top; uniform vec3 horizon; varying float h; void main() { float k = pow(clamp(h, 0.0, 1.0), 0.55); gl_FragColor = vec4(mix(horizon, top, k), 1.0); }',
+    });
+    const m = new THREE.Mesh(geo, mat);
+    m.renderOrder = -1;
+    scene.add(m);
+    return m;
+  }
   function applyTheme(theme) {
     const L = LIGHTS[theme.style] || LIGHTS.neon;
-    hemi.color.setHex(L.sky); hemi.groundColor.setHex(L.ground); hemi.intensity = L.hemi;
-    sun.color.setHex(L.sun); sun.intensity = L.sunI;
-    scene.fog.color.setHex(theme.fog); scene.fog.density = theme.fogDensity;
-    renderer.setClearColor(theme.fog);
-    if (bloomPass) { bloomPass.strength = theme.bloom; bloomPass.threshold = theme.bloomThreshold; }
+    const morning = !!(G.cfg && G.cfg.timeOfDay === 'day'), M = MORNING[theme.style] || MORNING.neon;
+    hemi.color.setHex(morning ? 0xffffff : L.sky); hemi.groundColor.setHex(morning ? 0x8a94b0 : L.ground); hemi.intensity = morning ? M.hemi : L.hemi;
+    sun.color.setHex(morning ? 0xffe2b8 : L.sun); sun.intensity = morning ? M.sunI : L.sunI;
+    scene.fog.color.setHex(morning ? M.fog : theme.fog); scene.fog.density = morning ? theme.fogDensity * 0.6 : theme.fogDensity;
+    renderer.setClearColor(morning ? M.fog : theme.fog);
+    if (bloomPass) { bloomPass.strength = morning ? theme.bloom * (theme.style === 'ice' ? 0.2 : 0.45) : theme.bloom; bloomPass.threshold = morning ? 0.95 : theme.bloomThreshold; }
+    if (morning && !skyDome) skyDome = makeSkyDome();
+    if (skyDome) {
+      skyDome.visible = morning;
+      skyDome.material.uniforms.top.value.setHex(M.top); skyDome.material.uniforms.horizon.value.setHex(M.horizon);
+      skyDome.position.set(G.map.W / 2, 0, G.map.H / 2);
+    }
     if (theme.style === 'space' && !stars) {
       const n = 1500, pos = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) {
@@ -310,14 +339,14 @@ const FPS = (() => {
       stars = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xdfe8ff, size: 2.2, sizeAttenuation: false, fog: false }));
       scene.add(stars);
     }
-    if (stars) { stars.visible = theme.style === 'space'; stars.position.set(G.map.W / 2, 0, G.map.H / 2); }
+    if (stars) { stars.visible = theme.style === 'space' && !morning; stars.position.set(G.map.W / 2, 0, G.map.H / 2); }
   }
 
   /* ---------- arena ---------- */
   function build() {
     if (!api.ready || !G.map) return;
     if (world) { scene.remove(world); disposeTree(world); }
-    playerMeshes.clear(); beamMeshes.clear(); lockLines.clear(); voidMeshes.clear();
+    playerMeshes.clear(); beamMeshes.clear(); lockLines.clear(); voidMeshes.clear(); slashMeshes.clear(); gravMeshes.clear();
     world = new THREE.Group();
     scene.add(world);
     builtFor = G.matchId;
@@ -613,6 +642,11 @@ const FPS = (() => {
       if (!m.g.visible) continue;
       m.g.position.set(p.x, p.z, p.y);
       m.g.rotation.y = -p.angle;
+      // pinned by GRAVITY CRUSH: squashed down, with a spinning purple ring at the feet
+      const pinned = p.pinT > 0;
+      m.g.scale.y = pinned ? 0.86 + 0.03 * Math.sin(G.time * 30) : 1;
+      if (pinned && !m.pinRing) { m.pinRing = new THREE.Mesh(new THREE.TorusGeometry(26, 2.4, 8, 32), addMat(0xb06bff, 0.9)); m.pinRing.rotation.x = Math.PI / 2; m.pinRing.position.y = 3; m.g.add(m.pinRing); }
+      if (m.pinRing) { m.pinRing.visible = pinned; m.pinRing.rotation.z += 0.15; }
       poseNoob(m, p, dt);
       const f = p.hurtFlash;
       for (const mat of [m.skin, m.shirt, m.pants]) mat.emissive.setRGB(f * 0.9, f * 0.9, f * 0.9);
@@ -1040,6 +1074,73 @@ const FPS = (() => {
     }
   }
 
+  /* VOID SLASH: a diagonal cut through the whole map: a glowing violet sheet with a dark gap and a white-hot core,
+     drawn out from the slasher in a blink, plus a scar on the floor that lingers */
+  const slashMeshes = new Map();
+  const unitX = (w, h) => { const g = new THREE.PlaneGeometry(1, 1); g.translate(0.5, 0, 0); g.scale(1, h, 1); return g; };
+  function makeSlashMesh(s) {
+    const g = new THREE.Group();
+    g.position.set(s.x, 0, s.y); g.rotation.y = -s.a;
+    const tilt = new THREE.Group(); tilt.position.set(70, 52, 0); tilt.rotation.x = 0.45;   // a diagonal cut, starting just ahead of the slasher
+    const glow = new THREE.Mesh(unitX(1, 220), addMat(0x9b4dff, 0.5)); glow.material.side = THREE.DoubleSide;
+    const gap = new THREE.Mesh(unitX(1, 34), new THREE.MeshBasicMaterial({ color: 0x05030a, transparent: true, opacity: 0.9, side: THREE.DoubleSide }));
+    const core = new THREE.Mesh(unitX(1, 7), addMat(0xffffff, 1)); core.material.side = THREE.DoubleSide;
+    const edge = new THREE.Mesh(unitX(1, 60), addMat(0xe2c8ff, 0.7)); edge.material.side = THREE.DoubleSide;
+    gap.position.z = 0.5; core.position.z = 1;
+    tilt.add(glow, edge, gap, core);
+    const scar = new THREE.Mesh(unitX(1, 22), addMat(0xb06bff, 0.6)); scar.material.side = THREE.DoubleSide;
+    scar.rotation.x = -Math.PI / 2; scar.position.y = 2;
+    g.add(tilt, scar);
+    world.add(g);
+    return { g, tilt, glow, gap, core, edge, scar };
+  }
+  function syncSlashes() {
+    for (const [s, m] of slashMeshes) if (!G.slashes.includes(s)) { world.remove(m.g); disposeTree(m.g); slashMeshes.delete(s); }
+    const L = Math.hypot(G.map.W, G.map.H) + 200;
+    for (const s of G.slashes) {
+      let m = slashMeshes.get(s);
+      if (!m) { m = makeSlashMesh(s); slashMeshes.set(s, m); }
+      const age = s.max - s.t, reveal = Math.min(1, age / 0.14), life = s.t / s.max;
+      const fade = Math.pow(life, 1.4) * (0.85 + 0.15 * Math.sin(age * 60));   // flickers as it fades
+      for (const part of [m.glow, m.gap, m.core, m.edge, m.scar]) part.scale.x = L * reveal;
+      m.glow.scale.y = 1 + age * 0.8;                                          // the sheet blooms open
+      m.glow.material.opacity = 0.3 * fade; m.edge.material.opacity = 0.45 * fade;
+      m.core.material.opacity = Math.min(1, fade * 1.6); m.gap.material.opacity = 0.9 * Math.min(1, life * 2);
+      m.scar.material.opacity = 0.6 * Math.min(1, life * 1.5);
+    }
+  }
+
+  /* GRAVITY CRUSH: a purple dome bursting out to the full range, with pressure rings slamming down to the floor */
+  const gravMeshes = new Map();
+  function makeGravMesh(gr) {
+    const g = new THREE.Group(); g.position.set(gr.x, 0, gr.y);
+    const domeGeo = new THREE.SphereGeometry(1, 36, 14, 0, Math.PI * 2, 0, Math.PI / 2);
+    const dome = new THREE.Mesh(domeGeo, addMat(0x7a2cf0, 0.22)); dome.material.side = THREE.DoubleSide;
+    const wire = new THREE.Mesh(domeGeo, new THREE.MeshBasicMaterial({ color: 0xb06bff, wireframe: true, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const floor = new THREE.Mesh(new THREE.RingGeometry(0.94, 1, 72), addMat(0xe2c8ff, 0.8)); floor.rotation.x = -Math.PI / 2; floor.position.y = 2;
+    const rings = [0, 1, 2].map(() => { const r = new THREE.Mesh(new THREE.TorusGeometry(1, 0.012, 6, 64), addMat(0xc99bff, 0.8)); r.rotation.x = Math.PI / 2; g.add(r); return r; });
+    g.add(dome, wire, floor);
+    world.add(g);
+    return { g, dome, wire, floor, rings };
+  }
+  function syncGravs() {
+    for (const [gr, m] of gravMeshes) if (!G.gravs.includes(gr)) { world.remove(m.g); disposeTree(m.g); gravMeshes.delete(gr); }
+    const R = SKINS.void.gravity.radius;
+    for (const gr of G.gravs) {
+      let m = gravMeshes.get(gr);
+      if (!m) { m = makeGravMesh(gr); gravMeshes.set(gr, m); }
+      const age = gr.max - gr.t, grow = 1 - Math.pow(1 - Math.min(1, age / 0.35), 3), fade = Math.min(1, gr.t / 0.6);
+      const r = R * grow;
+      m.dome.scale.set(r, r * 0.45, r); m.wire.scale.copy(m.dome.scale); m.floor.scale.setScalar(Math.max(1, r));
+      m.dome.material.opacity = 0.22 * fade; m.wire.material.opacity = 0.4 * fade; m.floor.material.opacity = 0.8 * fade;
+      m.rings.forEach((ring, i) => {
+        const k = ((age * 1.6 + i / 3) % 1);                    // each ring falls from high up to the floor, over and over
+        ring.position.y = 320 * (1 - k); ring.scale.setScalar(Math.max(1, r * (0.35 + 0.65 * k)));
+        ring.material.opacity = 0.8 * fade * (1 - k * 0.6);
+      });
+    }
+  }
+
   function syncLockLines() {
     const h = G.human;
     for (const [b, m] of lockLines) if (!G.players.includes(b)) { world.remove(m); m.material.dispose(); lockLines.delete(b); }
@@ -1112,7 +1213,7 @@ const FPS = (() => {
     syncPads();
     syncBeams();
     syncParticles();
-    syncVoids();
+    syncVoids(); syncSlashes(); syncGravs();
     syncLockLines();
 
     if (useBloom()) composer.render();
@@ -1139,7 +1240,7 @@ const FPS = (() => {
     syncPads();
     syncBeams();
     syncParticles();
-    syncVoids();
+    syncVoids(); syncSlashes(); syncGravs();
     if (useBloom()) composer.render();
     else renderer.render(scene, camera);
   }
