@@ -61,6 +61,15 @@ const WEAPONS = {
 };
 const KNIFE = { name: 'KNIFE', dmg: 50, interval: 0.5, reach: 30, arc: 0.8, speed: 1.15 };
 
+/* Weapon skins, picked per weapon (rifle, pistol, knife) on the setup screen. They unlock at `unlockTags` career tags.
+   VOID: black faceted metal with glowing purple edges. A super charge fired from a VOID gun opens a void where it
+   lands: for `time` seconds it sucks enemies within `radius` px toward its centre (up to `pull` px/s) and deals `dps`
+   damage per second to them. (40 px is about 1 m, so 400 px is 10 m; the arenas are about 60 x 40 m.) */
+const SKINS = { void: { name: 'VOID', unlockTags: 100, radius: 400, pull: 330, dps: 40, time: 1.8 } };
+const SKIN_SLOTS = ['rifle', 'pistol', 'knife'];
+function cleanSkins(o) { const out = {}; for (const k of SKIN_SLOTS) out[k] = o && o[k] === 'void' ? 'void' : ''; return out; }
+const skinOf = (p, w) => (p.skins && p.skins[w]) || '';
+
 /* Version 2 — LONE WOLF: one player against waves of aimbot bots. */
 MODES.survival = { name: 'LONE WOLF', limit: 0, teams: true, solo: true };
 MODES.rush = { name: 'BOT RUSH', limit: 0, teams: true, solo: true };
@@ -232,7 +241,7 @@ const Nav = {
 /* ---------------------------- game state ---------------------------- */
 const G = {
   pits: [],
-  state: 'idle', attract: false, cfg: null, map: null, walls: [], players: [], beams: [], parts: [], texts: [], pads: [],
+  state: 'idle', attract: false, cfg: null, map: null, walls: [], players: [], beams: [], parts: [], texts: [], pads: [], voids: [],
   time: 0, timeLeft: 0, teamScore: [0, 0], human: null, cam: { x: 1200, y: 800, zoom: 1, shake: 0, follow: null, followT: 0 },
   hitmarker: 0, hitmarkerKill: false, dmgInd: [], slowmo: 0, countdown: 0, firstBlood: false, zoneOwner: -1, zoneContested: false,
   lastKillerOfHuman: null, matchTime: 0, view: 'fps', settings: { shake: true, bloom: true, fps: false, headGlow: true }, listeners: {},
@@ -264,7 +273,7 @@ function startMatch(cfg, attract) {
   G.walls = G.map.walls;
   G.pits = G.map.pits;
   Nav.build();
-  G.players = []; G.beams = []; G.parts = []; G.texts = []; G.dmgInd = [];
+  G.players = []; G.beams = []; G.parts = []; G.texts = []; G.dmgInd = []; G.voids = [];
   G.pads = G.map.pads.map((p, i) => ({ x: p.x, y: p.y, type: pick(Object.keys(POWERS)), active: i % 2 === 0 || Math.random() < 0.5, t: rand(4, 10), bob: Math.random() * TAU }));
   G.teamScore = [0, 0]; G.time = 0; G.matchTime = 0; G.firstBlood = false; G.zoneOwner = -1; G.zoneContested = false;
   G.timeLeft = cfg.minutes * 60; G.slowmo = 0; G.hitmarker = 0; G.lastKillerOfHuman = null;
@@ -283,6 +292,7 @@ function startMatch(cfg, attract) {
     const color = mode.teams ? TEAM_COLORS[team] : FFA_COLORS[i % FFA_COLORS.length];
     const p = makePlayer(isHuman ? cfg.callsign : names[i % names.length], team, color, !isHuman, cfg.diff);
     p.weapon = isHuman ? (cfg.weapon || 'rifle') : (i % 3 === 0 ? 'pistol' : 'rifle');
+    if (isHuman) p.skins = cleanSkins(cfg.skins);
     G.players.push(p);
     if (isHuman) G.human = p;
   }
@@ -300,6 +310,7 @@ function startOnline(cfg) {
   roster.forEach((r, i) => {
     const p = makePlayer(r.name, r.team, r.color, r.kind === 'bot', cfg.diff);
     p.weapon = WEAPONS[r.weapon] ? r.weapon : 'rifle';
+    p.skins = cleanSkins(r.skins);
     p.id = i; p.pid = r.pid; p.gid = r.gid;
     if (role === 'host' && r.kind === 'remote') { p.remote = true; p.ai = null; }
     if (role === 'guest' && i !== me) { p.puppet = true; p.ai = null; }
@@ -322,6 +333,7 @@ function startSurvival(cfg) {
   G.lives = SURV.LIVES; G.outOfLives = false;
   const h = makePlayer(cfg.callsign, 0, TEAM_COLORS[0], false);
   h.weapon = cfg.weapon || 'pistol';
+  h.skins = cleanSkins(cfg.skins);
   h.maxHp = SURV.PLAYER_HP;
   G.players.push(h); G.human = h;
   spawnPlayer(h, true);
@@ -600,6 +612,11 @@ function fireBeam(p, charged, chargeAmt, angOverride) {
     const dmg = head ? base * 2 : base;
     damage(h.p, dmg, p, { charged, bounces: h.bounces, fromX: p.x, fromY: p.y, head });
   }
+  // VOID skin: the super charge opens a void where it lands (on the first operator it hits, else where it ends)
+  if (charged && skinOf(p, p.weapon) === 'void') {
+    const at = res.hits[0] || res.end;
+    openVoid(p, at.x, at.y, at.z || 40);
+  }
   // super charge splash: enemies standing close to someone it hits take some damage too, but splash never tags anyone out
   if (charged) {
     const direct = new Set(res.hits.map(h => h.p));
@@ -707,6 +724,7 @@ function tagOut(v, by, info) {
     for (const [p, t] of v.damagers) if (p !== by && G.time - t < 5 && isEnemy(p, v)) p.assists++;
     if (info.fell) tags.push('PIT PUSH');
     if (info.knife) tags.push('KNIFED');
+    if (info.voidHit) tags.push('VOIDED');
     if (info.bounces > 0) tags.push('BANK SHOT');
     if (Math.hypot(v.x - by.x, v.y - by.y) > 850) tags.push('LONG SHOT');
     if (by.lastKiller === v) { tags.push('REVENGE'); by.lastKiller = null; }
@@ -1011,6 +1029,52 @@ function botAimAngle(b) {
 }
 
 
+/* VOID skin ability: a void that sucks enemies toward its centre and damages them (see SKINS.void). */
+function openVoid(owner, x, y, z) {
+  const S = SKINS.void;
+  G.voids.push({ x, y, z, owner, t: S.time, max: S.time, tick: 0 });
+  netEvent({ k: 'void', x: Math.round(x), y: Math.round(y), z: Math.round(z), o: owner.id });
+  voidFx(x, y, z);
+}
+function voidFx(x, y, z) {
+  ring(x, y, '#b06bff', SKINS.void.radius, 0.6, 4, z); ring(x, y, '#e2c8ff', 70, 0.4, 3, z);
+  glowPuff(x, y, '#7a2cf0', 90, 0.5, z);
+  const a = audioFor(x, y); Sound.sfx.fall(a.v, a.pan);
+}
+// Pulls happen on every machine (an online guest only pulls themselves, the host moves everyone else);
+// damage only where the match is run (solo or the host).
+function updateVoids(dt, guest) {
+  if (!G.voids.length) return;
+  const S = SKINS.void;
+  for (const v of G.voids) {
+    v.t -= dt;
+    if (G.state !== 'playing') continue;
+    const fade = Math.min(1, v.t / 0.3);
+    v.tick -= dt;
+    const tick = v.tick <= 0;
+    if (tick) v.tick = 0.25;
+    for (const p of G.players) {
+      if (!p.alive || p.falling || !isEnemy(v.owner, p)) continue;
+      const dx = v.x - p.x, dy = v.y - p.y, d = Math.hypot(dx, dy);
+      if (d > S.radius) continue;
+      const mine = guest ? p === G.human : !p.remote;
+      if (mine && p.spawnProt <= 0 && d > 14) {
+        const pull = S.pull * (0.35 + 0.65 * (1 - d / S.radius)) * fade;
+        const step = Math.min(d - 10, pull * dt);
+        p.x += dx / d * step; p.y += dy / d * step;
+        collideWalls(p);
+      }
+      if (tick && !guest) damage(p, S.dps * 0.25, v.owner, { voidHit: true, fromX: v.x, fromY: v.y });
+    }
+    // swirling particles falling into the centre
+    if (Math.random() < 0.9) {
+      const a = Math.random() * TAU, r = S.radius * rand(0.3, 1);
+      G.parts.push({ k: 's', x: v.x + Math.cos(a) * r, y: v.y + Math.sin(a) * r, z: v.z + rand(-10, 30), vx: -Math.cos(a) * r * 1.6 - Math.sin(a) * 120, vy: -Math.sin(a) * r * 1.6 + Math.cos(a) * 120, vz: 0, life: 0.5, max: 0.5, size: rand(1.5, 3), color: Math.random() < 0.5 ? '#b06bff' : '#e2c8ff' });
+    }
+  }
+  G.voids = G.voids.filter(v => v.t > 0);
+}
+
 function grabPower(p, pad) {
   pad.active = false; pad.t = CFG.PAD_RESPAWN;
   const t = pad.type;
@@ -1298,6 +1362,7 @@ function update(rdt) {
     else if (isWaves()) updateSurvival(dt);
     else if (!G.attract) { G.timeLeft -= dt; if (G.timeLeft <= 0) { G.timeLeft = 0; endMatch(); } }
   }
+  updateVoids(dt, guest);
 
   // human input
   const h = G.human;
@@ -1803,6 +1868,7 @@ function drawGun2D(p, rec, c = ctx) {
   c.translate(4 - rec, 5);
   c.strokeStyle = '#05060a'; c.lineWidth = 1.4; c.lineJoin = 'round';
   const glow = p.charging ? '#ffffff' : p.color;
+  if (skinOf(p, p.slot === 'knife' ? 'knife' : p.weapon) === 'void') { drawVoidGun2D(p, c, glow); c.restore(); return; }
   if (p.slot === 'knife') {
     // swing: sweep the blade across in front
     const sw = p.swingT > 0 ? Math.sin((1 - p.swingT / 0.25) * Math.PI) : 0;
@@ -1857,6 +1923,48 @@ function drawGun2D(p, rec, c = ctx) {
     c.fillStyle = glow; c.fillRect(9.5, -0.6, 10, 1.2);                                                                // neon strip
   }
   c.restore();
+}
+
+// VOID skins (rifle, pistol, knife): black faceted metal with glowing purple edges
+function drawVoidGun2D(p, c, glow) {
+  const D = '#120e1a', PL = '#241b33', E = '#b06bff', W = '#e2c8ff';
+  const edgeLine = (pts, w = 0.9) => { c.save(); c.strokeStyle = E; c.lineWidth = w; c.beginPath(); c.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) c.lineTo(pts[i], pts[i + 1]); c.stroke(); c.restore(); };
+  if (p.slot === 'knife') {
+    const sw = p.swingT > 0 ? Math.sin((1 - p.swingT / 0.25) * Math.PI) : 0;
+    c.rotate(-0.5 + sw * 1.4);
+    gunPart(c, D, () => { c.rect(0, -1.8, 10, 3.6); });                                                            // handle
+    gunPart(c, E, () => { c.arc(10.8, 0, 2.2, 0, Math.PI * 2); });                                                // glowing guard ring
+    gunPart(c, D, () => { c.arc(10.8, 0, 1.1, 0, Math.PI * 2); });
+    gunPart(c, W, () => { c.moveTo(12.5, -2); c.lineTo(22, -1.4); c.lineTo(28, 0); c.lineTo(22, 1.4); c.lineTo(12.5, 2); c.closePath(); }); // glowing blade
+    c.fillStyle = glow; c.fillRect(2, -0.5, 6, 1);
+    return;
+  }
+  if (p.weapon === 'pistol') {
+    gunPart(c, D, () => { c.moveTo(6, 0); c.lineTo(11, 0); c.lineTo(10, 8); c.lineTo(5.5, 8); c.closePath(); });   // grip
+    edgeLine([10.6, 0.5, 9.7, 7.6]);
+    gunPart(c, PL, () => { c.arc(11, 2, 2.6, 0, Math.PI); });                                                     // trigger guard
+    gunPart(c, D, () => { c.moveTo(4, -3); c.lineTo(18, -3); c.lineTo(20, -1); c.lineTo(20, 1.4); c.lineTo(4, 1.4); c.closePath(); }); // slide
+    edgeLine([5, -1.2, 18.5, -1.2]);                                                                              // glowing slot
+    gunPart(c, W, () => { c.moveTo(20, -1.6); c.lineTo(24, -0.2); c.lineTo(20, 1.2); c.closePath(); });          // muzzle spike
+    c.fillStyle = glow; c.fillRect(8, 0.2, 7, 0.9);
+    return;
+  }
+  // rifle: "Void Requiem"
+  gunPart(c, D, () => { c.moveTo(-3, -2.8); c.lineTo(8, -2.2); c.lineTo(8, 2.4); c.lineTo(-3, 4); c.closePath(); });       // stock
+  gunPart(c, PL, () => { c.moveTo(-1, 2.5); c.quadraticCurveTo(-6, 6, -8, 11); c.lineTo(-4, 9); c.quadraticCurveTo(-2, 6, 3, 3.2); c.closePath(); }); // curved blade fin
+  edgeLine([-1, 2.6, -5.6, 7, -8, 11]);
+  gunPart(c, D, () => { c.moveTo(15, 2); c.lineTo(19.5, 2); c.quadraticCurveTo(21, 7, 25, 10.5); c.lineTo(21, 12); c.quadraticCurveTo(17, 7.5, 15, 2); }); // curved magazine
+  edgeLine([19.6, 2.4, 21.2, 7, 24.6, 10.2]);
+  gunPart(c, D, () => { c.rect(7, -3, 15, 5.6); });                                                             // receiver
+  edgeLine([8, -2.2, 21, -2.2]);
+  gunPart(c, PL, () => { c.rect(22, -2.2, 9, 4.2); });                                                          // handguard
+  gunPart(c, D, () => { c.rect(31, -1, 9, 2); });                                                               // barrel
+  for (const x of [24, 28, 34]) gunPart(c, E, () => { c.moveTo(x, -2.2); c.lineTo(x + 1.6, -4.6); c.lineTo(x + 2.4, -2.2); c.closePath(); }); // spikes
+  gunPart(c, W, () => { c.moveTo(40, -1.8); c.lineTo(45, 0); c.lineTo(40, 1.8); c.closePath(); });             // muzzle spike
+  gunPart(c, '#050308', () => { c.arc(14.5, 0, 2.6, 0, Math.PI * 2); });                                        // the void eye
+  c.save(); c.strokeStyle = E; c.lineWidth = 0.9; c.beginPath(); c.arc(14.5, 0, 2.6, 0, Math.PI * 2); c.stroke(); c.restore();
+  c.fillStyle = W; c.beginPath(); c.moveTo(14.5, -1.4); c.lineTo(14.9, 0); c.lineTo(14.5, 1.4); c.lineTo(14.1, 0); c.closePath(); c.fill();
+  c.fillStyle = glow; c.fillRect(8, 1, 4, 0.9);
 }
 
 function drawPlayer(p, bloom) {

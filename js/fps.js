@@ -317,7 +317,7 @@ const FPS = (() => {
   function build() {
     if (!api.ready || !G.map) return;
     if (world) { scene.remove(world); disposeTree(world); }
-    playerMeshes.clear(); beamMeshes.clear(); lockLines.clear();
+    playerMeshes.clear(); beamMeshes.clear(); lockLines.clear(); voidMeshes.clear();
     world = new THREE.Group();
     scene.add(world);
     builtFor = G.matchId;
@@ -529,13 +529,13 @@ const FPS = (() => {
     const aura = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: col(p.color), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.16 }));
     aura.scale.set(70, 110, 1); aura.position.y = 36; g.add(aura);
     // cartoon gun in the hands, pointing forward (+x in the operator's frame)
-    const gm = makeGunModel(p.weapon, p.color, 0.4);
+    const gm = makeGunModel(p.weapon, p.color, 0.4, skinOf(p, p.weapon));
     const gs = p.weapon === 'pistol' ? 1.25 : 1.0;
     gm.group.scale.setScalar(gs);
     gm.group.rotation.y = -Math.PI / 2;
     gm.group.position.set(p.weapon === 'pistol' ? 26 : 28, 51, 8);   // grip in the right hand (rifle and crystal rifle alike)
     g.add(gm.group);
-    const km = makeKnifeModel(p.color, 0.35);
+    const km = makeKnifeModel(p.color, 0.35, skinOf(p, 'knife'));
     km.group.scale.setScalar(1.35);
     km.group.rotation.y = -Math.PI / 2;
     km.group.position.set(27, 50, 9);
@@ -604,7 +604,10 @@ const FPS = (() => {
     for (const p of G.players) {
       if (p === h) continue;
       let m = playerMeshes.get(p);
-      if (!m) { m = makePlayerMesh(p); playerMeshes.set(p, m); }
+      // rebuild the model if their gun or weapon skin changed (e.g. a player took over a bot mid-match)
+      const look = p.weapon + '|' + skinOf(p, p.weapon) + '|' + skinOf(p, 'knife');
+      if (m && m.look !== look) { world.remove(m.g); disposeTree(m.g); m = null; }
+      if (!m) { m = makePlayerMesh(p); m.look = look; playerMeshes.set(p, m); }
       const blink = p.spawnProt > 0 && Math.floor(G.time * 12) % 2 === 0;
       m.g.visible = p.alive && !blink;
       if (!m.g.visible) continue;
@@ -660,11 +663,71 @@ const FPS = (() => {
   const box = (w, h, d) => new THREE.BoxGeometry(w, h, d);
 
   // forward is -z. Returns { group, muzzle (Object3D at the barrel tip), glow (team-colour material) }
-  function makeGunModel(weapon, color, outline = 0.28) {
+  /* ---------- VOID skins: black faceted metal with glowing purple edges (rifle, pistol and knife) ---------- */
+  const VOID = { dark: 0x120e1a, plate: 0x241b33, edge: 0xb06bff, pale: 0xe2c8ff };
+  // a stretched diamond (octahedron) pointing along its local +y, turned into place; used for spikes and blades
+  function voidSpike(g, x, y, z, rx, rz, w, len, mat, outline, ry = 0) {
+    const geo = new THREE.OctahedronGeometry(1, 0); geo.scale(w, len, w * 0.7);
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z); m.rotation.set(rx, ry, rz);
+    if (outline) { const o = new THREE.Mesh(geo, outlineMat); o.scale.setScalar(1 + outline / Math.max(0.6, w)); m.add(o); }
+    g.add(m);
+    return m;
+  }
+  function makeVoidGun(weapon, g, glow, muzzle, outline) {
+    const dark = toon(VOID.dark), plate = toon(VOID.plate);
+    const edge = new THREE.MeshBasicMaterial({ color: VOID.edge }), pale = new THREE.MeshBasicMaterial({ color: VOID.pale });
+    if (weapon === 'pistol') {
+      gunPart(g, box(2.3, 2.3, 12), dark, 0, 1.2, -4, 0, outline);                       // slide
+      gunPart(g, box(1.6, 0.9, 10.5), plate, 0, 2.5, -4.3, 0, outline * 0.6);            // faceted top
+      for (const sx of [-1, 1]) gunPart(g, box(0.2, 0.55, 9), edge, sx * 1.2, 1.3, -4.4, 0, 0); // glowing slot
+      gunPart(g, box(2, 1.4, 9), plate, 0, -0.4, -3.4, 0, outline);                      // frame
+      gunPart(g, box(2, 5.4, 2.8), dark, 0, -3.3, 0.7, 0.32, outline);                   // grip
+      gunPart(g, box(0.25, 4.6, 0.3), edge, 0, -3.1, 2.15, 0.32, 0);                     // glowing grip edge
+      gunPart(g, box(0.5, 0.45, 2.8), plate, 0, -1.7, -2.4, 0, outline * 0.6);           // trigger guard
+      gunPart(g, box(0.45, 1.3, 0.45), plate, 0, -1.1, -1.4, 0.3, 0);                   // trigger
+      voidSpike(g, 0, 1.2, -11.6, -Math.PI / 2, 0, 0.75, 2.2, pale, outline * 0.6);      // glowing muzzle spike
+      voidSpike(g, 0, 3.4, -8, -1.1, 0, 0.35, 1.4, edge, outline * 0.5);                 // fin on the slide
+      gunPart(g, box(0.3, 0.45, 6), glow, 0, -0.4, -4.5, 0, 0);                          // team-colour strip
+      muzzle.position.set(0, 1.2, -13.8);
+      return;
+    }
+    // rifle: "Void Requiem"
+    gunPart(g, box(2.2, 3.4, 8.5), dark, 0, -0.9, 7.2, -0.12, outline);                  // stock
+    voidSpike(g, 0, -2.6, 11.6, -2.45, 0, 0.6, 5.2, edge, outline);                      // curved blade fin sweeping down and back
+    voidSpike(g, 0, 1.6, 11, -0.9, 0, 0.45, 3.2, edge, outline * 0.6);                   // upper fin
+    gunPart(g, box(2.8, 3.4, 13), dark, 0, 0, -2, 0, outline);                           // receiver
+    gunPart(g, box(2.2, 1, 11), plate, 0, 2.1, -2.2, 0, outline * 0.6);                  // top plate
+    for (const sx of [-1, 1]) gunPart(g, box(0.2, 0.35, 11), edge, sx * 1.42, 1.45, -2.2, 0, 0); // glowing edges
+    gunPart(g, box(1.8, 4, 2), dark, 0, -3, 1.8, 0.35, outline);                         // grip
+    gunPart(g, box(0.45, 1.3, 0.45), plate, 0, -2, -0.4, 0.3, 0);                       // trigger
+    for (let i = 0; i < 3; i++) gunPart(g, box(1.8, 2.5, 2.3), i === 2 ? plate : dark, 0, -2.7 - i * 2.05, -4.3 - i * 0.95, 0.25 + i * 0.2, outline); // curved magazine
+    gunPart(g, box(0.25, 6.4, 0.3), edge, 0, -4.6, -6.2, 0.45, 0);                      // glowing magazine edge
+    // the void eye: a glowing ring around a black core with a bright star, on both sides
+    for (const sx of [-1, 1]) {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(2.1, 0.32, 8, 28), edge); ring.rotation.y = Math.PI / 2; ring.position.set(sx * 1.55, 0.2, -2); g.add(ring);
+      const core = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 1.8, 0.3, 24), new THREE.MeshBasicMaterial({ color: 0x050308 })); core.rotation.z = Math.PI / 2; core.position.set(sx * 1.5, 0.2, -2); g.add(core);
+      voidSpike(g, sx * 1.75, 0.2, -2, 0, 0, 0.35, 0.9, pale, 0);
+      voidSpike(g, sx * 1.75, 0.2, -2, Math.PI / 2, 0, 0.3, 0.7, pale, 0);
+    }
+    gunPart(g, box(2.6, 2.4, 7), plate, 0, -0.3, -11.2, 0, outline);                     // handguard
+    for (const sx of [-1, 1]) gunPart(g, box(0.2, 0.3, 6.5), edge, sx * 1.32, 0.3, -11.2, 0, 0);
+    gunPart(g, cyl(0.5, 10), dark, 0, 0.2, -19, 0, outline * 0.6);                       // barrel
+    gunPart(g, cyl(0.8, 1.6), plate, 0, 0.2, -23.6, 0, outline * 0.6);                   // muzzle collar
+    for (const [z, up] of [[-8.5, 1], [-13.5, 1], [-10, -1], [-16.5, 1]]) voidSpike(g, 0, 0.2 + up * 2, z, up > 0 ? 0.7 : Math.PI - 0.7, 0, 0.4, 1.6, edge, outline * 0.5); // spikes
+    voidSpike(g, 0, 0.2, -26.3, -Math.PI / 2, 0, 0.8, 2.6, pale, outline * 0.6);         // glowing muzzle spike
+    gunPart(g, box(0.3, 0.5, 7), glow, 1.42, -0.6, -2, 0, 0);                            // team-colour strips
+    gunPart(g, box(0.3, 0.5, 7), glow, -1.42, -0.6, -2, 0, 0);
+    muzzle.position.set(0, 0.2, -29);
+  }
+
+  function makeGunModel(weapon, color, outline = 0.28, gunSkin = '') {
     const g = new THREE.Group();
     const glow = new THREE.MeshBasicMaterial({ color: col(color).clone() });
     const muzzle = new THREE.Object3D();
-    if (weapon === 'pistol') {
+    if (gunSkin === 'void' && (weapon === 'rifle' || weapon === 'pistol')) {
+      makeVoidGun(weapon, g, glow, muzzle, outline);
+    } else if (weapon === 'pistol') {
       gunPart(g, box(2.2, 2.2, 12), toon(METAL_LIGHT), 0, 1.2, -4, 0, outline);          // slide
       for (let i = 0; i < 4; i++) gunPart(g, box(2.32, 1.6, 0.25), toon(METAL), 0, 1.3, 0.2 + i * 0.5, 0, 0); // serrations
       gunPart(g, box(2, 1.4, 9), toon(METAL), 0, -0.4, -3.4, 0, outline);                // frame
@@ -752,9 +815,24 @@ const FPS = (() => {
   }
 
   // cartoon combat knife, forward is -z
-  function makeKnifeModel(color, outline = 0.25) {
+  function makeKnifeModel(color, outline = 0.25, gunSkin = '') {
     const g = new THREE.Group();
     const glow = new THREE.MeshBasicMaterial({ color: col(color).clone() });
+    if (gunSkin === 'void') {
+      // void knife: long black faceted handle, glowing ring guard and a big glowing pale-violet blade
+      const dark = toon(VOID.dark), plate = toon(VOID.plate);
+      const edge = new THREE.MeshBasicMaterial({ color: VOID.edge }), pale = new THREE.MeshBasicMaterial({ color: VOID.pale });
+      gunPart(g, box(1.6, 1.9, 7), dark, 0, 0, 2.6, 0, outline);                     // handle
+      gunPart(g, box(1.1, 1.3, 2.2), plate, 0, 0, 6.8, 0, outline);                   // pommel
+      voidSpike(g, 0, 0, 8.6, Math.PI / 2, 0, 0.5, 1.4, edge, outline * 0.6);        // pommel spike
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.5, 0.28, 6, 20), edge); ring.position.set(0, 0, -1); g.add(ring); // glowing guard ring
+      voidSpike(g, 0, 0.1, -7.4, -Math.PI / 2, 0, 1.25, 6.8, pale, outline * 0.6);   // glowing blade
+      gunPart(g, box(0.3, 0.5, 9), dark, 0, 1.05, -5.6, 0, 0);                       // blade spine
+      gunPart(g, box(1.7, 0.3, 4.5), glow, 0, 0.98, 2.6, 0, 0);                      // neon grip line
+      const muzzle = new THREE.Object3D(); muzzle.position.set(0, 0, -14);
+      g.add(muzzle);
+      return { group: g, muzzle, glow };
+    }
     gunPart(g, box(1.6, 1.9, 6), toon(0x1e1a17), 0, 0, 2.2, 0, outline);          // handle
     gunPart(g, box(2, 2.3, 1), toon(0x3a3f4a), 0, 0, 5.6, 0, outline);            // pommel
     gunPart(g, box(1.2, 4.6, 1), toon(0x6b7280), 0, 0, -1.3, 0, outline);         // guard
@@ -774,12 +852,14 @@ const FPS = (() => {
     pistol: { pos: [3.4, -4.2, -7.4], scale: 0.5 },
     knife:  { pos: [5.2, -4.8, -8.5], scale: 0.42 },
   };
+  VIEW['void-rifle'] = VIEW.rifle; VIEW['void-pistol'] = VIEW.pistol; VIEW['void-knife'] = { pos: [5.2, -4.8, -8.5], scale: 0.38 };
   let viewModels = {}, activeWeapon = null;
   function buildGun() {
     gun = new THREE.Group();
     camera.add(gun);
-    for (const w of ['rifle', 'pistol', 'crystal', 'knife']) {
-      const m = w === 'knife' ? makeKnifeModel('#27e8ff', 0.25) : makeGunModel(w, '#27e8ff', 0.3);
+    for (const w of ['rifle', 'pistol', 'crystal', 'knife', 'void-rifle', 'void-pistol', 'void-knife']) {
+      const base = w.replace('void-', ''), sk = w.startsWith('void-') ? 'void' : '';
+      const m = base === 'knife' ? makeKnifeModel('#27e8ff', 0.25, sk) : makeGunModel(base, '#27e8ff', 0.3, sk);
       m.group.scale.setScalar(VIEW[w].scale);
       m.orb = new THREE.Mesh(new THREE.SphereGeometry(1.2, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }));
       m.orb.position.copy(m.muzzle.position);
@@ -798,7 +878,8 @@ const FPS = (() => {
   }
 
   function animateGun(h, dt) {
-    setViewWeapon(h.slot === 'knife' ? 'knife' : viewModels[h.weapon] ? h.weapon : 'rifle');
+    const vw = h.slot === 'knife' ? 'knife' : viewModels[h.weapon] ? h.weapon : 'rifle';
+    setViewWeapon(skinOf(h, vw) === 'void' && viewModels['void-' + vw] ? 'void-' + vw : vw);
     const base = VIEW[activeWeapon].pos;
     const surv = isSurvival();
     // the gun bobs with your steps and lags a little behind the camera when you turn or look up and down
@@ -933,6 +1014,32 @@ const FPS = (() => {
   }
 
   // Lone Wolf: aimbot lock-on beams you can see coming
+  /* VOID skin voids: a black core, a spinning purple ring, a glowing disc and a faint circle on the floor showing its reach */
+  const voidMeshes = new Map();
+  function makeVoidMesh() {
+    const g = new THREE.Group();
+    const core = new THREE.Mesh(new THREE.SphereGeometry(22, 20, 14), new THREE.MeshBasicMaterial({ color: 0x030106 }));
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(40, 4, 10, 40), new THREE.MeshBasicMaterial({ color: 0xb06bff }));
+    const disc = new THREE.Mesh(new THREE.RingGeometry(26, 95, 48), addMat(0x7a2cf0, 0.45)); disc.material.side = THREE.DoubleSide;
+    const reach = new THREE.Mesh(new THREE.RingGeometry(SKINS.void.radius - 8, SKINS.void.radius, 72), addMat(0xb06bff, 0.35)); reach.material.side = THREE.DoubleSide;
+    disc.rotation.x = -Math.PI / 2 + 0.35; ring.rotation.x = Math.PI / 2 - 0.35;
+    g.add(core, ring, disc);
+    world.add(g);
+    reach.rotation.x = -Math.PI / 2; world.add(reach);
+    return { g, ring, disc, reach };
+  }
+  function syncVoids() {
+    for (const [v, m] of voidMeshes) if (!G.voids.includes(v)) { world.remove(m.g); world.remove(m.reach); disposeTree(m.g); disposeTree(m.reach); voidMeshes.delete(v); }
+    for (const v of G.voids) {
+      let m = voidMeshes.get(v);
+      if (!m) { m = makeVoidMesh(); voidMeshes.set(v, m); }
+      const age = v.max - v.t, s = Math.min(1, age * 5) * Math.min(1, v.t / 0.3);   // grow in, shrink away
+      m.g.position.set(v.x, Math.max(30, v.z), v.y); m.g.scale.setScalar(Math.max(0.01, s));
+      m.ring.rotation.z += 0.12; m.disc.rotation.z -= 0.05;
+      m.reach.position.set(v.x, 2, v.y); m.reach.material.opacity = 0.35 * s;
+    }
+  }
+
   function syncLockLines() {
     const h = G.human;
     for (const [b, m] of lockLines) if (!G.players.includes(b)) { world.remove(m); m.material.dispose(); lockLines.delete(b); }
@@ -1005,6 +1112,7 @@ const FPS = (() => {
     syncPads();
     syncBeams();
     syncParticles();
+    syncVoids();
     syncLockLines();
 
     if (useBloom()) composer.render();
@@ -1031,6 +1139,7 @@ const FPS = (() => {
     syncPads();
     syncBeams();
     syncParticles();
+    syncVoids();
     if (useBloom()) composer.render();
     else renderer.render(scene, camera);
   }
