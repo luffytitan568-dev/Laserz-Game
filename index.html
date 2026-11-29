@@ -252,7 +252,7 @@
         <div class="group-label">BOTS TO FILL <b id="lb-bots-val">4</b></div>
         <input type="range" id="lb-bots" min="0" max="10" step="1" value="4" class="slider">
         <div class="group-label">YOUR WEAPON</div>
-        <div class="seg" id="lb-weapon"><button data-v="rifle">VK-47 RIFLE</button><button data-v="pistol">P9 PISTOL</button></div>
+        <div class="seg" id="lb-weapon"><button data-v="rifle">VK-47 RIFLE</button><button data-v="pistol">P9 PISTOL</button><button data-v="crystal">PRISM CRYSTAL</button></div>
         <button id="lb-start" class="deploy lb-start"><span>START MATCH</span><i></i></button>
         <div id="lb-wait" class="lb-wait hidden">WAITING FOR THE HOST TO START&hellip;</div>
       </section>
@@ -303,7 +303,7 @@
             <div class="v2-side you">
               <div class="v2-who">YOU</div>
               <div class="v2-row"><span>VEST</span><b>100 HP</b></div>
-              <div class="v2-row"><span>MAGAZINE</span><b>8 SHOTS</b></div>
+              <div class="v2-row"><span>MAGAZINE</span><b>24 SHOTS</b></div>
               <div class="v2-row"><span>RELOAD</span><b>2.0 s</b></div>
               <div class="v2-row"><span>AIM</span><b>YOURS</b></div>
               <div class="v2-row"><span>LIVES</span><b>3</b></div>
@@ -355,10 +355,11 @@
         <div class="group-label">ARENA</div>
         <div class="cards maps" id="map-cards"></div>
 
-        <div class="group-label">WEAPON <span class="gl-note">looks only · same damage</span></div>
+        <div class="group-label">WEAPON</div>
         <div class="cards weapons" id="weapon-cards">
           <button class="card" data-weapon="rifle"><canvas></canvas><b>VK-47 RIFLE</b><small>Wooden stock, banana mag. A classic.</small></button>
           <button class="card" data-weapon="pistol"><canvas></canvas><b>P9 PISTOL</b><small>Compact sidearm. Quick in the hand.</small></button>
+          <button class="card crystal" data-weapon="crystal"><canvas></canvas><b>PRISM CRYSTAL RIFLE</b><small id="crystal-note">50 rounds. Every click fires a burst of 5.</small></button>
         </div>
 
         <div class="v2-only aim-level">
@@ -493,7 +494,7 @@
           <p>Your vest takes 4 hits. Get tagged and you're out for 3 seconds. Stay out of fire and the vest recharges.</p>
           <p>Guns have magazines: the <b>VK-47</b> holds 24 shots (2 s reload) and the <b>P9</b> holds 15 (1.2 s reload). The <b>knife</b> never runs out: one slash every 0.5 s for 50 damage, it makes you move faster, and it's silent on radar.</p>
           <h4>LONE WOLF (VERSION 2)</h4>
-          <p>It's just you (100 HP) against waves of aimbots (150 HP each). Hitting the glowing <b class="c-amber">core</b> is a headshot for 50 damage. A body hit does 25. You carry 8 shots and reload in 2 s. Bots carry 3 shots and reload in 4 s.</p>
+          <p>It's just you (100 HP) against waves of aimbots (150 HP each). Hitting the glowing <b class="c-amber">core</b> is a headshot for 50 damage. A body hit does 25. Your guns work just like in Arena Tag (24 shots for the VK-47 and P9). Bots carry 3 shots and reload in 4 s.</p>
           <p>You have <b class="c-amber">3 lives</b> in Lone Wolf and Bot Rush. Pick the <b>aimbot level</b> on the setup screen: <b>NOOB</b> bots are slow to lock on and miss a lot, so start there to learn the game. <b>PRO</b> is a fair fight, and <b>ELITE</b> is for experts.</p>
         </div>
         <div>

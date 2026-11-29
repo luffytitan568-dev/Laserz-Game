@@ -533,7 +533,7 @@ const FPS = (() => {
     const gs = p.weapon === 'pistol' ? 1.25 : 1.0;
     gm.group.scale.setScalar(gs);
     gm.group.rotation.y = -Math.PI / 2;
-    gm.group.position.set(p.weapon === 'pistol' ? 26 : 28, 51, 8);   // grip in the right hand
+    gm.group.position.set(p.weapon === 'pistol' ? 26 : 28, 51, 8);   // grip in the right hand (rifle and crystal rifle alike)
     g.add(gm.group);
     const km = makeKnifeModel(p.color, 0.35);
     km.group.scale.setScalar(1.35);
@@ -677,6 +677,27 @@ const FPS = (() => {
       gunPart(g, box(0.3, 0.45, 8), glow, 1.16, 1.35, -4.2, 0, 0);                        // neon strip
       gunPart(g, box(0.3, 0.45, 8), glow, -1.16, 1.35, -4.2, 0, 0);
       muzzle.position.set(0, 1.2, -10.9);
+    } else if (weapon === 'crystal') {
+      // PRISM crystal rifle: dark alloy frame with faceted, glowing crystals (stock, core, magazine, barrel rings, tip)
+      const crystal = (c, e) => new THREE.MeshPhongMaterial({ color: c, emissive: e, emissiveIntensity: 0.6, specular: 0xffffff, shininess: 120, flatShading: true, transparent: true, opacity: 0.92 });
+      const ice = crystal(0x7fe7ff, 0x1b5cff), amethyst = crystal(0xa98bff, 0x5a2bff), shine = crystal(0xd6f9ff, 0x3f8cff);
+      const gem = (r, sx, sy, sz) => { const geo = new THREE.OctahedronGeometry(r, 0); geo.scale(sx, sy, sz); return geo; };
+      const hex = (r, len) => { const geo = new THREE.CylinderGeometry(r, r, len, 6); geo.rotateX(Math.PI / 2); geo.parameters = { radiusTop: r, radiusBottom: r, height: len }; return geo; };
+      const tip = new THREE.ConeGeometry(1.2, 5, 6); tip.rotateX(-Math.PI / 2);
+      gunPart(g, gem(1, 1.8, 3.2, 7.5), ice, 0, -0.6, 9.5, 0, outline);                   // crystal stock
+      gunPart(g, box(2.9, 3.8, 13), toon(0x232838), 0, 0, -2, 0, outline);                // receiver
+      gunPart(g, box(1.6, 0.8, 11), toon(METAL_LIGHT), 0, 2.3, -2, 0, outline * 0.6);     // top rail
+      gunPart(g, gem(1, 1.9, 1.5, 2.6), shine, 0, 0.3, -1.2, 0, outline * 0.6);           // glowing core (pokes out both sides)
+      gunPart(g, box(1.8, 4.2, 2), toon(0x1b1e27), 0, -3.1, 2.8, 0.35, outline);          // grip
+      gunPart(g, box(0.45, 1.3, 0.45), toon(METAL), 0, -2.1, 0.8, 0.3, 0);               // trigger
+      gunPart(g, gem(1, 1.3, 4.4, 1.9), amethyst, 0, -4.8, -5, 0.3, outline);             // crystal magazine
+      gunPart(g, hex(1, 15), toon(0x2b3142), 0, 0, -15.5, 0, outline * 0.6);              // hex barrel
+      for (const z of [-11, -15.5, -20]) gunPart(g, gem(1, 2.1, 2.1, 0.9), ice, 0, 0, z, 0, outline * 0.5); // crystal rings
+      gunPart(g, tip, shine, 0, 0, -25.4, 0, outline * 0.5);                              // crystal tip
+      gunPart(g, box(0.3, 0.5, 10), glow, 1.5, -0.6, -2, 0, 0);                           // neon strips
+      gunPart(g, box(0.3, 0.5, 10), glow, -1.5, -0.6, -2, 0, 0);
+      gunPart(g, box(0.25, 0.3, 13), glow, 0, 1.05, -15.5, 0, 0);
+      muzzle.position.set(0, 0, -28);
     } else {
       gunPart(g, box(2.2, 3.2, 9), toon(WOOD), 0, -1.1, 7, -0.12, outline);              // stock
       gunPart(g, box(2.4, 4.4, 1.3), toon(WOOD_DARK), 0, -1.7, 11.5, -0.12, outline);     // butt plate
@@ -718,6 +739,7 @@ const FPS = (() => {
   /* ---------- first-person weapon ---------- */
   const VIEW = {
     rifle:  { pos: [4.3, -5.0, -7.6], scale: 0.36 },
+    crystal: { pos: [4.4, -5.2, -7.8], scale: 0.33 },
     pistol: { pos: [3.4, -4.2, -7.4], scale: 0.5 },
     knife:  { pos: [5.2, -4.8, -8.5], scale: 0.42 },
   };
@@ -725,7 +747,7 @@ const FPS = (() => {
   function buildGun() {
     gun = new THREE.Group();
     camera.add(gun);
-    for (const w of ['rifle', 'pistol', 'knife']) {
+    for (const w of ['rifle', 'pistol', 'crystal', 'knife']) {
       const m = w === 'knife' ? makeKnifeModel('#27e8ff', 0.25) : makeGunModel(w, '#27e8ff', 0.3);
       m.group.scale.setScalar(VIEW[w].scale);
       m.orb = new THREE.Mesh(new THREE.SphereGeometry(1.2, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }));
@@ -745,7 +767,7 @@ const FPS = (() => {
   }
 
   function animateGun(h, dt) {
-    setViewWeapon(h.slot === 'knife' ? 'knife' : h.weapon === 'pistol' ? 'pistol' : 'rifle');
+    setViewWeapon(h.slot === 'knife' ? 'knife' : viewModels[h.weapon] ? h.weapon : 'rifle');
     const base = VIEW[activeWeapon].pos;
     const surv = isSurvival();
     // the gun bobs with your steps and lags a little behind the camera when you turn or look up and down
