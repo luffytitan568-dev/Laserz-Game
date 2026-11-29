@@ -169,11 +169,13 @@ VOID special moves:
 | --- | --- | --- | --- |
 | **VK-47** | **Void** | your super charge opens a void where it lands. For about 2 s it sucks in enemies within **20 m**, pulling hard, and deals 80 damage per second. Tags show **VOIDED** | 3 s |
 | **P9** | **Gravity Crush** | press `C` with the pistol out: every enemy within **20 m** is pinned to the floor for **4 s** (a new crush can catch them again as soon as it's off cooldown). They can't move, jump or dash, though they can still aim and shoot. A purple dome bursts out and pinned players get crushed down with a spinning ring at their feet. If you're pinned, the screen turns purple and shows **GRAVITY LOCKED** | 3 s |
-| **Knife → Void Katana** | **Void Slash** | the VOID knife becomes a **katana** with a glowing void blade and aura. It has **no normal slashes**, and it **blocks laser shots coming at you from the front** (within about 60° of where you face) while it's out. Its ammo is its ability: **4 slashes**. Each press of `C` sends **2 void cuts at once**, crossing in an X, across the whole map. They go through walls, which take no damage. **Every enemy** takes 20 damage, and anyone on a cut line takes 70 (it doesn't stack). Tags show **SLICED**. The ammo panel shows the slashes left | 1.25 s between slashes; 3 s reload after the 4th |
+| **Knife → Void Katana** | **Void Slash** | the VOID knife becomes a **katana** with a glowing void blade and aura. It has **no normal slashes**, and it **blocks laser shots coming at you from the front** (within about 60° of where you face) while it's out. Its ammo is its ability: **4 slashes**. Each press of `C` (or right click) starts a quick **draw**: your noob hands pull the katana back to your hip as if into a sheath while void energy spirals into the blade and the aura blazes up. Then, 0.3 s later, a fast draw-slash sends **2 void cuts at once**, crossing in an X, across the whole map. They go through walls, which take no damage. **Every enemy** takes 20 damage, and anyone on a cut line takes 70 (it doesn't stack). Tags show **SLICED**. The ammo panel shows the slashes left | 1.25 s between slashes; 3 s reload after the 4th |
 
 When any VOID move goes off, the whole 3D view flashes inverted, then drains to **black and white** for about a second before the colour bleeds back. The ability box on the HUD shows which move `C` will do right now. All the numbers are in `SKINS.void` at the top of `js/game.js`. 40 px is about 1 m, and the arenas are about 60 by 40 m.
 
-Pick your gun on the setup screen or in the online lobby. The guns and the knife are drawn cel-shaded with black outlines and a neon strip in your team colour. Bots carry a mix of rifles and pistols.
+Bots carry a mix of guns: about 1 in 4 Arena Tag bots has the crystal rifle, with a 20-round magazine.
+
+Pick your gun on the setup screen or in the online lobby. The guns and the knife are drawn cel-shaded with black outlines and a neon strip in your team colour. 
 
 ## First person
 

@@ -614,9 +614,11 @@ const FPS = (() => {
     if (knife) {
       // slash with the right arm; the knife follows the hand
       const sw = p.swingT > 0 ? Math.sin((1 - p.swingT / 0.25) * Math.PI) : 0;
-      m.armR.rotation.set(0, 0.2 - sw * 1.1, 1.2 + sw * 0.3);
-      m.knifeGroup.rotation.set(0, -Math.PI / 2 - sw * 1.1, 0);
-      m.knifeGroup.position.set(24 + sw * 6, 50, 12 - sw * 16);
+      // VOID KATANA draw: the arm pulls the blade back before the slash
+      const wd = p.slashWindT > 0 ? Math.sin((1 - p.slashWindT / SKINS.void.slash.windup) * Math.PI / 2) : 0;
+      m.armR.rotation.set(0, 0.2 - sw * 1.1 + wd * 1.1, 1.2 + sw * 0.3 - wd * 0.4);
+      m.knifeGroup.rotation.set(0, -Math.PI / 2 - sw * 1.1 + wd * 1.2, wd * 0.5);
+      m.knifeGroup.position.set(24 + sw * 6 - wd * 4, 50 - wd * 6, 12 - sw * 16 + wd * 12);
       m.armL.rotation.set(0, 0, Math.sin(m.phase) * 0.5 * Math.min(1, Math.hypot(p.vx || 0, p.vy || 0) / CFG.SPEED));
       return;
     }
@@ -906,7 +908,15 @@ const FPS = (() => {
       const base = w.replace('void-', ''), sk = w.startsWith('void-') ? 'void' : '';
       const m = base === 'knife' ? makeKnifeModel('#27e8ff', 0.25, sk) : makeGunModel(base, '#27e8ff', 0.3, sk);
       m.group.scale.setScalar(VIEW[w].scale);
-      if (w === 'void-knife') m.group.rotation.set(0.55, 0.12, -0.35);   // hold the katana up and across, like a sword
+      if (w === 'void-knife') {
+        m.group.rotation.set(0.55, 0.12, -0.35);   // hold the katana up and across, like a sword
+        // two noob hands gripping the handle, with blue sleeves running back toward the camera
+        const skinM = toon(NOOB.skin), sleeveM = toon(NOOB.shirt);
+        for (const [z, y] of [[1.6, 0], [6.2, -0.2]]) {
+          gunPart(m.group, box(3, 3, 3.2), skinM, 0, y, z, 0, 0.35);
+          gunPart(m.group, box(3.3, 3.3, 9), sleeveM, 0.6, y - 2.6, z + 5.5, 0.55, 0.35);
+        }
+      }
       m.orb = new THREE.Mesh(new THREE.SphereGeometry(1.2, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }));
       m.orb.position.copy(m.muzzle.position);
       m.group.add(m.orb);
@@ -944,14 +954,36 @@ const FPS = (() => {
     }
     // knife swing: slash across and forward
     const sw = activeWeapon === 'knife' && h.swingT > 0 ? Math.sin((1 - h.swingT / 0.25) * Math.PI) : 0;
-    if (activeWeapon === 'knife') reloadTilt = 0;
-    gun.position.set(base[0] + bx - sw * 3.5, base[1] - by - reloadTilt * 2.2 + sw * 1.2, base[2] + h.recoil * 1.2 - sw * 3);
-    gun.rotation.set(h.recoil * 0.12 - reloadTilt * 0.6 - sw * 0.5 + walk.swayY * 0.04, reloadTilt * 0.4 + sw * 0.9 - walk.swayX * 0.05, reloadTilt * 0.3 + sw * 0.6);
+    if (activeWeapon.endsWith('knife')) reloadTilt = 0;
+    // VOID KATANA draw: pull the blade back to the left hip (as if into a sheath) while it charges,
+    // then a fast draw-slash across to the right as the cuts release, then back to the guard
+    let kx = 0, ky = 0, kz = 0, krx = 0, kry = 0, krz = 0;
+    if (activeWeapon === 'void-knife') {
+      const W = SKINS.void.slash.windup;
+      if (h.slashWindT > 0) {
+        const e = Math.sin((1 - h.slashWindT / W) * Math.PI / 2);                 // ease out
+        kx = -3.6 * e; ky = -1.4 * e; kz = 1.2 * e; krx = -0.35 * e; kry = 0.3 * e; krz = 0.95 * e;
+        kx += (Math.random() - 0.5) * 0.25 * e; ky += (Math.random() - 0.5) * 0.25 * e;   // trembling with power
+      } else if (h.swingT > 0) {
+        const r = 1 - h.swingT / 0.25;                                            // 0 -> 1 over the swing
+        const a = 1 - Math.pow(1 - Math.min(1, r * 2.4), 3);                      // a very fast cut...
+        const back = r > 0.5 ? (r - 0.5) / 0.5 : 0;                               // ...then settle back to the guard
+        const f = 1 - back * back;
+        kx = (-3.6 + 6 * a) * f; ky = (-1.4 + 2.3 * a) * f; kz = (1.2 - 2.8 * a) * f;
+        krx = (-0.35 + 0.2 * a) * f; kry = (0.3 - 0.85 * a) * f; krz = (0.95 - 1.95 * a) * f;
+      }
+    }
+    gun.position.set(base[0] + bx - sw * 3.5 + kx, base[1] - by - reloadTilt * 2.2 + sw * 1.2 + ky, base[2] + h.recoil * 1.2 - sw * 3 + kz);
+    gun.rotation.set(h.recoil * 0.12 - reloadTilt * 0.6 - sw * 0.5 + walk.swayY * 0.04 + krx, reloadTilt * 0.4 + sw * 0.9 - walk.swayX * 0.05 + kry, reloadTilt * 0.3 + sw * 0.6 + krz);
     // VOID KATANA: flickering aura and void shards circling the blade
     const vk = viewModels['void-knife'];
     if (activeWeapon === 'void-knife' && vk.aura) {
-      vk.aura.material.opacity = 0.18 + 0.1 * Math.sin(G.time * 13) + 0.05 * Math.sin(G.time * 31);
-      vk.orbs.forEach((o, i) => { const a = G.time * 2.4 + i * 2.1, z = -10 - ((G.time * 9 + i * 8) % 24); o.position.set(Math.cos(a) * 2, 1.2 + Math.sin(a) * 2, z); o.rotation.y += 0.2; });
+      // while drawing, the aura blazes up and the shards spin in fast and tight
+      const charge = h.slashWindT > 0 ? 1 - h.slashWindT / SKINS.void.slash.windup : 0;
+      vk.aura.material.opacity = 0.18 + 0.55 * charge + 0.1 * Math.sin(G.time * 13) + 0.05 * Math.sin(G.time * 31);
+      vk.aura.scale.set(1 + charge * 0.8, 1 + charge * 0.5, 1);
+      const spin = 2.4 + charge * 14, rad = 2 - charge * 1.1;
+      vk.orbs.forEach((o, i) => { const a = G.time * spin + i * 2.1, z = -10 - ((G.time * (9 + charge * 30) + i * 8) % 24); o.position.set(Math.cos(a) * rad, 1.2 + Math.sin(a) * rad, z); o.rotation.y += 0.2; o.scale.setScalar(1 + charge); });
     }
     let c = col(h.color);
     if (h.reloadT > 0 && !activeWeapon.endsWith('knife')) c = col('#ffb627');
