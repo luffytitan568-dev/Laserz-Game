@@ -16,6 +16,6 @@
  *   For a quick test you can also add ?peer=localhost:9000/ to the game's URL.
  */
 window.LASERZ_CONFIG = {
-  googleClientId: '',
+  googleClientId: '940137407356-m8tltg36qt62mfp83ch1tn6sgjsj38br.apps.googleusercontent.com',
   peer: null,
 };
