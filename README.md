@@ -211,6 +211,8 @@ Google sign-in needs a free OAuth Client ID that belongs to whoever hosts the ga
 
 Until then the login page explains that Google sign-in isn't set up and offers guest play.
 
+**Your data is kept safe automatically.** Every save is also copied to a second store in the browser (IndexedDB). If the browser ever clears the main store, the game puts the copy back at startup and you stay signed in with all your stats. The game also asks the browser to keep its storage persistent so it isn't cleared to free up space. You only get signed out when you press the sign-out button. Clearing all your browsing data for the site removes both copies, though.
+
 Your player ID comes from your Google account, so it's the same on every device you sign in on. Your stats, though, are saved in each browser separately. There is no game server, so the Google token is only used to read your name and picture and to derive that ID; it isn't verified by a backend. Stats and match history are stored per player ID in the browser's local storage.
 
 ## Features
