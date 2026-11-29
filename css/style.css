@@ -790,3 +790,28 @@ table.hist td, table.hist th { white-space: nowrap; }
 .skin-desc { font-size: 12.5px; line-height: 1.45; color: #c8d4ee; margin: 8px 0 4px; }
 .skin-desc b { color: #c99bff; }
 @media (max-width: 1100px) { .skin-rows { grid-template-columns: 1fr; } }
+
+/* VOID abilities: screen flash, gravity-locked overlay and the renamed ability box */
+#fx-void { position: fixed; inset: 0; pointer-events: none; opacity: 0; background: radial-gradient(ellipse at center, rgba(122,44,240,0) 35%, rgba(122,44,240,0.55) 100%); transition: opacity .4s; }
+#fx-void.pinned { opacity: 0.85; background: radial-gradient(ellipse at center, rgba(60,10,120,0) 30%, rgba(90,20,190,0.6) 100%); }
+#fx-void.flash { animation: voidFlash .7s ease-out; }
+#fx-void.flash-slash { animation: voidSlashFlash .8s ease-out; background: linear-gradient(160deg, rgba(226,200,255,0) 42%, rgba(226,200,255,0.75) 49.5%, rgba(255,255,255,0.95) 50%, rgba(226,200,255,0.75) 50.5%, rgba(226,200,255,0) 58%), radial-gradient(ellipse at center, rgba(122,44,240,0) 30%, rgba(122,44,240,0.6) 100%); }
+@keyframes voidFlash { 0% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes voidSlashFlash { 0% { opacity: 1; transform: scaleX(0.2); } 15% { opacity: 1; transform: scaleX(1); } 100% { opacity: 0; transform: scaleX(1.05); } }
+.grav-lock { position: absolute; left: 50%; top: 30%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 22px; background: rgba(20,6,40,0.75); border: 1px solid #b06bff; clip-path: var(--clip-sm); animation: gravPulse .5s ease-in-out infinite alternate; }
+.grav-lock.hidden { display: none; }
+.grav-lock b { font-family: var(--display); letter-spacing: 4px; color: #e2c8ff; font-size: 18px; text-shadow: 0 0 12px #b06bff; }
+.grav-lock span { font-family: var(--display); color: #c99bff; font-size: 14px; letter-spacing: 2px; }
+@keyframes gravPulse { to { box-shadow: 0 0 22px rgba(176,107,255,0.6); } }
+#ab-charge.void { --c: #b06bff; }
+#ab-charge.void .ab-name { color: #e2c8ff; }
+
+/* VOID abilities: the 3D view flashes inverted, then goes black and white, then the colour bleeds back */
+#gl.void-bw { animation: voidBW 1.25s ease-out; }
+@keyframes voidBW {
+  0%   { filter: invert(1) grayscale(1) contrast(1.6); }
+  10%  { filter: grayscale(1) contrast(1.9) brightness(1.15); }
+  65%  { filter: grayscale(1) contrast(1.5) brightness(1.05); }
+  100% { filter: none; }
+}
+.tod-seg { max-width: 320px; }

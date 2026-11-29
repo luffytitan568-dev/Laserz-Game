@@ -81,7 +81,7 @@ const Net = (() => {
       api.lobby = {
         hostId: profile.id,
         players: [{ pid: id, name: profile.name, gid: profile.id, team: 0, host: true, avatar: profile.picture || '', weapon: profile.weapon || 'rifle', skins: cleanSkins(profile.skins) }],
-        settings: Object.assign({ mode: 'tdm', map: 'foundry', minutes: 5, bots: 4, diff: 'veteran' }, opts.settings || {}),
+        settings: Object.assign({ mode: 'tdm', map: 'foundry', minutes: 5, bots: 4, diff: 'veteran', timeOfDay: 'night' }, opts.settings || {}),
         public: pub,
       };
       setStatus('online');
@@ -182,7 +182,7 @@ const Net = (() => {
       roster.push({ name: names[i % names.length], gid: '', pid: '', kind: 'bot', team, weapon: i % 3 === 0 ? 'pistol' : 'rifle' });
     }
     roster.forEach((r, i) => { r.color = teams ? TEAM_COLORS[r.team] : FFA_COLORS[i % FFA_COLORS.length]; });
-    const cfg = { mode: st.mode, map: st.map, minutes: st.minutes, diff: st.diff };
+    const cfg = { mode: st.mode, map: st.map, minutes: st.minutes, diff: st.diff, timeOfDay: st.timeOfDay === 'day' ? 'day' : 'night' };
     api.cfg = cfg;
     roster.forEach((r, i) => {
       if (r.kind === 'remote') send(conns.get(r.pid), { t: 'start', cfg, roster, me: i });
@@ -437,6 +437,20 @@ const Net = (() => {
       case 'go': G.emit('go'); break;
       case 'zone': G.emit('zone', e.o, !!e.c); break;
       case 'over': endMatch(); break;
+      case 'vslash': {
+        const p = P(e.s); if (!p) return;
+        if (p === G.human) p.superMax = SKINS.void.slash.cd;
+        voidSlashFx(p, e.x, e.y, e.a);
+        break;
+      }
+      case 'grav': {
+        // gravity crush: everyone it caught is pinned (that includes pinning ourselves, since we move our own operator)
+        const p = P(e.s); if (!p) return;
+        if (p === G.human) p.superMax = SKINS.void.gravity.cd;
+        for (const id of e.ids) { const q = P(id); if (q) pinPlayer(q, SKINS.void.gravity.time); }
+        gravityFx(p, e.x, e.y);
+        break;
+      }
       case 'void': {
         // a VOID skin super charge opened a void: show it and let it pull us (the host deals the damage)
         const o = P(e.o); if (!o) return;

@@ -64,8 +64,16 @@ const KNIFE = { name: 'KNIFE', dmg: 50, interval: 0.5, reach: 30, arc: 0.8, spee
 /* Weapon skins, picked per weapon (rifle, pistol, knife) on the setup screen. They unlock at `unlockTags` career tags.
    VOID: black faceted metal with glowing purple edges. A super charge fired from a VOID gun opens a void where it
    lands: for `time` seconds it sucks enemies within `radius` px toward its centre (up to `pull` px/s) and deals `dps`
-   damage per second to them. (40 px is about 1 m, so 400 px is 10 m; the arenas are about 60 x 40 m.) */
-const SKINS = { void: { name: 'VOID', unlockTags: 100, radius: 400, pull: 330, dps: 40, time: 1.8 } };
+   damage per second to them. (40 px is about 1 m, so 800 px is 20 m; the arenas are about 60 x 40 m.) */
+const SKINS = { void: {
+  name: 'VOID', unlockTags: 100, radius: 800, pull: 660, dps: 80, time: 1.8,
+  // VOID knife: press super charge (C) with the knife out to slice the whole map in the direction you face.
+  // Every enemy on the map takes `dmg`; anyone within `band` px of the cut line takes `lineDmg`. Walls are untouched.
+  slash: { dmg: 40, lineDmg: 80, band: 120, cd: 15 },
+  // VOID pistol: press super charge (C) with the pistol out: every enemy within `radius` px (800 px = 20 m) is pinned
+  // by crushing gravity for `time` seconds: no moving, jumping or dashing (they can still aim and shoot).
+  gravity: { radius: 800, time: 4, cd: 15 },
+} };
 const SKIN_SLOTS = ['rifle', 'pistol', 'knife'];
 function cleanSkins(o) { const out = {}; for (const k of SKIN_SLOTS) out[k] = o && o[k] === 'void' ? 'void' : ''; return out; }
 const skinOf = (p, w) => (p.skins && p.skins[w]) || '';
@@ -241,7 +249,7 @@ const Nav = {
 /* ---------------------------- game state ---------------------------- */
 const G = {
   pits: [],
-  state: 'idle', attract: false, cfg: null, map: null, walls: [], players: [], beams: [], parts: [], texts: [], pads: [], voids: [],
+  state: 'idle', attract: false, cfg: null, map: null, walls: [], players: [], beams: [], parts: [], texts: [], pads: [], voids: [], slashes: [], gravs: [],
   time: 0, timeLeft: 0, teamScore: [0, 0], human: null, cam: { x: 1200, y: 800, zoom: 1, shake: 0, follow: null, followT: 0 },
   hitmarker: 0, hitmarkerKill: false, dmgInd: [], slowmo: 0, countdown: 0, firstBlood: false, zoneOwner: -1, zoneContested: false,
   lastKillerOfHuman: null, matchTime: 0, view: 'fps', settings: { shake: true, bloom: true, fps: false, headGlow: true }, listeners: {},
@@ -273,7 +281,7 @@ function startMatch(cfg, attract) {
   G.walls = G.map.walls;
   G.pits = G.map.pits;
   Nav.build();
-  G.players = []; G.beams = []; G.parts = []; G.texts = []; G.dmgInd = []; G.voids = [];
+  G.players = []; G.beams = []; G.parts = []; G.texts = []; G.dmgInd = []; G.voids = []; G.slashes = []; G.gravs = [];
   G.pads = G.map.pads.map((p, i) => ({ x: p.x, y: p.y, type: pick(Object.keys(POWERS)), active: i % 2 === 0 || Math.random() < 0.5, t: rand(4, 10), bob: Math.random() * TAU }));
   G.teamScore = [0, 0]; G.time = 0; G.matchTime = 0; G.firstBlood = false; G.zoneOwner = -1; G.zoneContested = false;
   G.timeLeft = cfg.minutes * 60; G.slowmo = 0; G.hitmarker = 0; G.lastKillerOfHuman = null;
@@ -724,7 +732,7 @@ function tagOut(v, by, info) {
     for (const [p, t] of v.damagers) if (p !== by && G.time - t < 5 && isEnemy(p, v)) p.assists++;
     if (info.fell) tags.push('PIT PUSH');
     if (info.knife) tags.push('KNIFED');
-    if (info.voidHit) tags.push('VOIDED');
+    if (info.voidHit) tags.push(info.slash ? 'SLICED' : 'VOIDED');
     if (info.bounces > 0) tags.push('BANK SHOT');
     if (Math.hypot(v.x - by.x, v.y - by.y) > 850) tags.push('LONG SHOT');
     if (by.lastKiller === v) { tags.push('REVENGE'); by.lastKiller = null; }
@@ -804,6 +812,10 @@ function movePlayer(p, dt, canAct) {
     return;
   }
   let ix = canAct ? p.input.x : 0, iy = canAct ? p.input.y : 0;
+  // VOID pistol gravity: pinned players can't move, jump or dash, and drop out of the air
+  p.pinT = Math.max(0, (p.pinT || 0) - dt);
+  const pinned = p.pinT > 0;
+  if (pinned) { ix = iy = 0; p.dashT = 0; p.wantDash = false; p.wantJump = false; }
   if (p.dashT > 0) {
     p.dashT -= dt;
     if (Math.random() < 0.9) G.parts.push({ k: 'ghost', x: p.x, y: p.y, angle: p.angle, color: p.color, life: 0.25, max: 0.25 });
@@ -837,7 +849,7 @@ function movePlayer(p, dt, canAct) {
   }
   p.wantJump = false;
   if (p.z > 0 || p.vz > 0) {
-    p.vz -= CFG.GRAVITY * phys.gravity * dt;
+    p.vz -= CFG.GRAVITY * phys.gravity * (pinned ? 4 : 1) * dt;
     p.z += p.vz * dt;
     if (p.z <= 0) {
       p.z = 0; p.vz = 0;
@@ -902,8 +914,15 @@ function updateWeapons(p, dt) {
     p.reloadT -= dt;
     if (p.reloadT <= 0) { p.reloadT = 0; p.ammo = p.mag; if (p === G.human) Sound.sfx.cooled(); }
   }
+  // VOID skin abilities on the super charge key: knife -> VOID SLASH, pistol -> GRAVITY CRUSH
+  const ability = voidAbility(p);
+  if (ability && p.wantCharge && p.superCd <= 0 && !p.charging && G.state === 'playing') {
+    if (ability === 'slash') voidSlash(p); else gravityCrush(p);
+    p.superCd = p.superMax = SKINS.void[ability].cd;
+    return;
+  }
   // SUPER CHARGE: hold to charge, release to fire a piercing beam (no ammo, 4 s cooldown)
-  if (p.wantCharge && p.superCd <= 0) {
+  if (p.wantCharge && p.superCd <= 0 && !ability) {
     if (p.slot === 'knife') p.slot = 'gun';
     if (!p.charging) { p.charging = true; p.charge = 0; if (p === G.human) Sound.chargeStart(); }
     p.charge = Math.min(1, p.charge + dt / CFG.CHARGE_TIME);
@@ -915,7 +934,7 @@ function updateWeapons(p, dt) {
       const c = p.charge;
       fireBeam(p, true, c, p.ai ? botAimAngle(p) : null);
       p.vx -= Math.cos(p.angle) * 260 * c; p.vy -= Math.sin(p.angle) * 260 * c;
-      p.superCd = CFG.SUPER_CD;
+      p.superCd = p.superMax = CFG.SUPER_CD;
       p.fireCd = 0.3;
     }
     p.charge = 0;
@@ -1039,11 +1058,20 @@ function openVoid(owner, x, y, z) {
 function voidFx(x, y, z) {
   ring(x, y, '#b06bff', SKINS.void.radius, 0.6, 4, z); ring(x, y, '#e2c8ff', 70, 0.4, 3, z);
   glowPuff(x, y, '#7a2cf0', 90, 0.5, z);
+  G.emit('voidflash', 'void');
   const a = audioFor(x, y); Sound.sfx.fall(a.v, a.pan);
 }
 // Pulls happen on every machine (an online guest only pulls themselves, the host moves everyone else);
 // damage only where the match is run (solo or the host).
 function updateVoids(dt, guest) {
+  for (const s of G.slashes) s.t -= dt;
+  for (const g of G.gravs) g.t -= dt;
+  if (G.slashes.length) G.slashes = G.slashes.filter(s => s.t > 0);
+  if (G.gravs.length) G.gravs = G.gravs.filter(g => g.t > 0);
+  // pinned players: purple streaks pressing down on them
+  for (const p of G.players) if (p.alive && p.pinT > 0 && Math.random() < 0.5) {
+    G.parts.push({ k: 's', x: p.x + rand(-16, 16), y: p.y + rand(-16, 16), z: rand(80, 140), vx: 0, vy: 0, vz: -420, life: 0.3, max: 0.3, size: rand(1.5, 2.5), color: Math.random() < 0.5 ? '#b06bff' : '#e2c8ff' });
+  }
   if (!G.voids.length) return;
   const S = SKINS.void;
   for (const v of G.voids) {
@@ -1073,6 +1101,60 @@ function updateVoids(dt, guest) {
     }
   }
   G.voids = G.voids.filter(v => v.t > 0);
+}
+
+// which VOID ability the super charge key fires right now ('slash', 'gravity' or none)
+function voidAbility(p) {
+  if (p.slot === 'knife') return skinOf(p, 'knife') === 'void' ? 'slash' : '';
+  return p.weapon === 'pistol' && skinOf(p, 'pistol') === 'void' ? 'gravity' : '';
+}
+// VOID SLASH: one cut across the whole map. It passes through walls (they take no damage) and hits every enemy.
+function voidSlash(p) {
+  const S = SKINS.void.slash, dx = Math.cos(p.angle), dy = Math.sin(p.angle);
+  netEvent({ k: 'vslash', x: Math.round(p.x), y: Math.round(p.y), a: Math.round(p.angle * 1000) / 1000, s: p.id });
+  voidSlashFx(p, p.x, p.y, p.angle);
+  for (const e of G.players) {
+    if (!e.alive || !isEnemy(p, e)) continue;
+    const off = Math.abs((e.x - p.x) * dy - (e.y - p.y) * dx), ahead = (e.x - p.x) * dx + (e.y - p.y) * dy;
+    const onLine = off <= S.band && ahead > 0;
+    damage(e, onLine ? S.lineDmg : S.dmg, p, { voidHit: true, slash: true, fromX: p.x, fromY: p.y });
+  }
+}
+function voidSlashFx(p, x, y, a) {
+  G.slashes.push({ x, y, a, t: 1.1, max: 1.1, color: p.color });
+  const dx = Math.cos(a), dy = Math.sin(a);
+  for (let d = 40; d < 3200; d += 70) {
+    const px = x + dx * d, py = y + dy * d;
+    if (px < -50 || py < -50 || px > G.map.W + 50 || py > G.map.H + 50) break;
+    sparks(px, py, Math.random() < 0.5 ? '#b06bff' : '#e2c8ff', 3, 260, 0.6, rand(10, 90));
+  }
+  p.swingT = 0.25;
+  shake(16);
+  G.emit('voidflash', 'slash');
+  const s = audioFor(x, y); Sound.sfx.slash(s.v, s.pan); Sound.sfx.charged(s.v, s.pan);
+}
+// GRAVITY CRUSH: pin every enemy near you to the floor
+function gravityCrush(p) {
+  const S = SKINS.void.gravity, ids = [];
+  for (const e of G.players) {
+    if (!e.alive || !isEnemy(p, e) || Math.hypot(e.x - p.x, e.y - p.y) > S.radius) continue;
+    pinPlayer(e, S.time);
+    ids.push(e.id);
+  }
+  netEvent({ k: 'grav', x: Math.round(p.x), y: Math.round(p.y), s: p.id, ids });
+  gravityFx(p, p.x, p.y);
+}
+function pinPlayer(e, time) {
+  e.pinT = time; e.dashT = 0; e.vx = e.vy = 0;
+  if (e.z > 0) e.vz = Math.min(e.vz, -500);
+}
+function gravityFx(p, x, y) {
+  G.gravs.push({ x, y, t: 1.2, max: 1.2 });
+  ring(x, y, '#b06bff', SKINS.void.gravity.radius, 0.9, 5, 6); ring(x, y, '#e2c8ff', 120, 0.5, 4, 6);
+  glowPuff(x, y, '#7a2cf0', 160, 0.6, 30);
+  shake(10);
+  G.emit('voidflash', 'gravity');
+  const s = audioFor(x, y); Sound.sfx.fall(s.v, s.pan); Sound.sfx.land(s.v, s.pan);
 }
 
 function grabPower(p, pad) {

@@ -16,11 +16,13 @@
   <canvas id="game"></canvas>
   <div id="fx-vignette"></div>
   <div id="fx-damage"></div>
+  <div id="fx-void"></div>
   <div id="fx-lowhp"></div>
   <div id="fx-scan"></div>
 
   <!-- ================= HUD ================= -->
   <div id="hud" class="hidden">
+    <div id="grav-lock" class="grav-lock hidden"><b>GRAVITY LOCKED</b><span id="grav-t">4.0</span></div>
     <div id="lock-hint" class="lock-hint hidden"><b>CLICK TO AIM</b><span>The game needs to capture your mouse to look around</span></div>
     <div id="hud-top">
       <div class="team-score left">
@@ -79,7 +81,7 @@
       <div class="abilities">
         <div class="ab" id="ab-jump"><div class="ab-ring"></div><kbd class="ab-bind" id="key-jump">Z</kbd><div class="ab-icon">&#9650;</div><div class="ab-key" id="alt-jump">SPACE</div><div class="ab-name">JUMP</div></div>
         <div class="ab" id="ab-dash"><div class="ab-ring"></div><kbd class="ab-bind" id="key-dash">X</kbd><div class="ab-icon">&#10148;</div><div class="ab-key" id="alt-dash">SHIFT</div><div class="ab-name">DASH</div></div>
-        <div class="ab" id="ab-charge"><div class="ab-ring"></div><kbd class="ab-bind" id="key-charge">C</kbd><div class="ab-icon">&#9889;</div><div class="ab-key" id="alt-charge">HOLD · RMB</div><div class="ab-name">SUPER CHARGE</div></div>
+        <div class="ab" id="ab-charge"><div class="ab-ring"></div><kbd class="ab-bind" id="key-charge">C</kbd><div class="ab-icon">&#9889;</div><div class="ab-key" id="alt-charge">HOLD · RMB</div><div class="ab-name" id="ab-charge-name">SUPER CHARGE</div></div>
       </div>
     </div>
 
@@ -249,6 +251,8 @@
             <div class="seg" id="lb-diff"><button data-v="rookie">ROOKIE</button><button data-v="veteran">VET</button><button data-v="elite">ELITE</button></div>
           </div>
         </div>
+        <div class="group-label">TIME OF DAY</div>
+        <div class="seg" id="lb-tod"><button data-v="night">&#9790; NIGHT</button><button data-v="day">&#9728; MORNING</button></div>
         <div class="group-label">BOTS TO FILL <b id="lb-bots-val">4</b></div>
         <input type="range" id="lb-bots" min="0" max="10" step="1" value="4" class="slider">
         <div class="group-label">YOUR WEAPON</div>
@@ -354,6 +358,8 @@
 
         <div class="group-label">ARENA</div>
         <div class="cards maps" id="map-cards"></div>
+        <div class="group-label">TIME OF DAY</div>
+        <div class="seg tod-seg" id="tod-seg"><button data-v="night">&#9790; NIGHT</button><button data-v="day">&#9728; MORNING</button></div>
 
         <div class="group-label">WEAPON</div>
         <div class="cards weapons" id="weapon-cards">
@@ -368,7 +374,7 @@
           <div class="skin-row" data-w="pistol"><canvas></canvas><b>P9</b><div class="seg"><button data-v="">STANDARD</button><button data-v="void">VOID</button></div></div>
           <div class="skin-row" data-w="knife"><canvas></canvas><b>KNIFE</b><div class="seg"><button data-v="">STANDARD</button><button data-v="void">VOID</button></div></div>
         </div>
-        <p class="skin-desc"><b>VOID</b> · black metal with glowing purple edges. A super charge fired from a VOID gun opens a <b>void</b> where it lands: it sucks in enemies within 10 m and damages them for about 2 seconds.</p>
+        <p class="skin-desc"><b>VOID</b> · black metal with glowing purple edges, and each weapon gets a special move on the super charge key (C):<br><b>VK-47 · VOID</b>: the super charge opens a void that sucks in enemies within 20 m and damages them hard.<br><b>P9 · GRAVITY CRUSH</b>: pins every enemy within 20 m to the floor for 4 s.<br><b>KNIFE · VOID SLASH</b>: slices the whole map: every enemy takes damage, double on the cut line; walls are untouched.</p>
 
         <div class="v2-only aim-level">
           <div class="group-label">AIMBOT LEVEL</div>
