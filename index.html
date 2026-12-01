@@ -80,8 +80,8 @@
       </div>
       <div class="abilities">
         <div class="ab" id="ab-jump"><div class="ab-ring"></div><kbd class="ab-bind" id="key-jump">Z</kbd><div class="ab-icon">&#9650;</div><div class="ab-key" id="alt-jump">SPACE</div><div class="ab-name">JUMP</div></div>
-        <div class="ab" id="ab-dash"><div class="ab-ring"></div><kbd class="ab-bind" id="key-dash">X</kbd><div class="ab-icon">&#10148;</div><div class="ab-key" id="alt-dash">SHIFT</div><div class="ab-name">DASH</div></div>
-        <div class="ab" id="ab-charge"><div class="ab-ring"></div><kbd class="ab-bind" id="key-charge">C</kbd><div class="ab-icon">&#9889;</div><div class="ab-key" id="alt-charge">HOLD · RMB</div><div class="ab-name" id="ab-charge-name">SUPER CHARGE</div></div>
+        <div class="ab" id="ab-dash"><div class="ab-ring"></div><kbd class="ab-bind" id="key-dash">X</kbd><div class="ab-icon">&#10148;</div><div class="ab-key" id="alt-dash">SHIFT</div><div class="ab-name">DASH</div><div class="ab-cd" id="cd-dash"></div></div>
+        <div class="ab" id="ab-charge"><div class="ab-ring"></div><kbd class="ab-bind" id="key-charge">C</kbd><div class="ab-icon">&#9889;</div><div class="ab-key" id="alt-charge">HOLD · RMB</div><div class="ab-name" id="ab-charge-name">SUPER CHARGE</div><div class="ab-cd" id="cd-charge"></div></div>
       </div>
     </div>
 
@@ -256,7 +256,7 @@
         <div class="group-label">BOTS TO FILL <b id="lb-bots-val">4</b></div>
         <input type="range" id="lb-bots" min="0" max="10" step="1" value="4" class="slider">
         <div class="group-label">YOUR WEAPON</div>
-        <div class="seg" id="lb-weapon"><button data-v="rifle">VK-47 RIFLE</button><button data-v="pistol">P9 PISTOL</button><button data-v="crystal">PRISM CRYSTAL</button></div>
+        <div class="seg" id="lb-weapon"><button data-v="rifle">VK-47 RIFLE</button><button data-v="pistol">P9 PISTOL</button><button data-v="crystal">PRISM CRYSTAL</button><button data-v="minigun">INFERNO MINIGUN</button></div>
         <button id="lb-start" class="deploy lb-start"><span>START MATCH</span><i></i></button>
         <div id="lb-wait" class="lb-wait hidden">WAITING FOR THE HOST TO START&hellip;</div>
       </section>
@@ -366,6 +366,7 @@
           <button class="card" data-weapon="rifle"><canvas></canvas><b>VK-47 RIFLE</b><small>Wooden stock, banana mag. A classic.</small></button>
           <button class="card" data-weapon="pistol"><canvas></canvas><b>P9 PISTOL</b><small>Compact sidearm. Quick in the hand.</small></button>
           <button class="card crystal" data-weapon="crystal"><canvas></canvas><b>PRISM CRYSTAL RIFLE</b><small id="crystal-note">50 rounds. Every click fires a burst of 5.</small></button>
+          <button class="card inferno" data-weapon="minigun"><canvas></canvas><b>INFERNO MINIGUN</b><small id="minigun-note">120 rounds · 10 per click</small></button>
         </div>
 
         <div class="group-label">SKINS <span class="gl-note" id="skins-note"></span></div>
@@ -374,7 +375,7 @@
           <div class="skin-row" data-w="pistol"><canvas></canvas><b>P9</b><div class="seg"><button data-v="">STANDARD</button><button data-v="void">VOID</button></div></div>
           <div class="skin-row" data-w="knife"><canvas></canvas><b>KNIFE · VOID KATANA</b><div class="seg"><button data-v="">STANDARD</button><button data-v="void">VOID</button></div></div>
         </div>
-        <p class="skin-desc"><b>VOID</b> · black metal with glowing purple edges. VOID guns hold <b>35</b> rounds and fire <b>4 shots per click</b>, and each weapon gets a special move on the super charge key (C):<br><b>VK-47 · VOID</b>: the super charge opens a void that sucks in enemies within 20 m and damages them hard (3 s cooldown).<br><b>P9 · GRAVITY CRUSH</b>: pins every enemy within 20 m to the floor for 4 s (3 s cooldown).<br><b>VOID KATANA · VOID SLASH</b>: the knife becomes a katana that <b>blocks shots from the front</b>. Its ammo is 4 slashes: each press of C sends 2 crossing void cuts across the whole map, then a 3 s reload; walls are untouched.</p>
+        <p class="skin-desc"><b>VOID</b> · black metal with glowing purple edges. VOID guns hold <b>35</b> rounds and fire <b>4 shots per click</b>, and each weapon gets a special move on the super charge key (C):<br><b>VK-47 · VOID</b>: the super charge opens a void that sucks in enemies within 20 m and damages them hard (3 s cooldown).<br><b>P9 · GRAVITY CRUSH</b>: pins every enemy within 20 m to the floor for 4 s (3 s cooldown).<br><b>VOID KATANA · VOID SLASH</b>: the knife becomes a katana that <b>blocks shots from the front</b>. Its ammo is 4 slashes: each press of C sends 2 crossing void cuts across the whole map, then a 3 s reload; walls are untouched.<br><b>Fair play:</b> bots get much tougher when you bring VOID weapons (and a bit tougher against the crystal rifle). Online with other real players, VOID cooldowns are 3× longer.</p>
 
         <div class="v2-only aim-level">
           <div class="group-label">AIMBOT LEVEL</div>
