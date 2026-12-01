@@ -58,6 +58,11 @@ const WEAPONS = {
   rifle:   { name: 'VK-47 RIFLE',  short: 'VK-47',    mag: 24, reload: 2.0, interval: 0.15, dmg: 25 },
   pistol:  { name: 'P9 PISTOL',    short: 'P9',       mag: 24, reload: 1.2, interval: 0.18, dmg: 25 },
   crystal: { name: 'PRISM CRYSTAL RIFLE', short: 'PRISM', mag: 50, reload: 2.4, interval: 0.34, dmg: 20, burst: 5, burstGap: 0.04, spread: 0.02, unlockTags: 40 },
+  // INFERNO minigun (unlocks at 750 tags): 10 bullets per click; it's heavy, so you move at `speed` x while it's out.
+  // Its super charge fires `superBeams` fire beams at once (`superFan` radians apart) that ricochet off everything
+  // until they hit someone, including you: hit yourself and you're burned (slowed to `burnSlow` x for `burnTime` s).
+  minigun: { name: 'INFERNO MINIGUN', short: 'INFERNO', mag: 120, reload: 3.2, interval: 0.5, dmg: 12, burst: 10, burstGap: 0.03, spread: 0.035, unlockTags: 750,
+    speed: 0.75, superBeams: 5, superFan: 0.12, superDmg: 0.6, burnSlow: 0.5, burnTime: 5 },
 };
 const KNIFE = { name: 'KNIFE', dmg: 50, interval: 0.5, reach: 30, arc: 0.8, speed: 1.15 };
 
@@ -112,7 +117,45 @@ const AIMBOT_LEVELS = {
   pro:   { name: 'PRO',   lock: 0.6,  fireInt: 0.5,  head: 0.15, react: 0.27, spread: 0.026, lockBreak: 0.5, dodge: 0.3, wobble: 0.025 },
   elite: { name: 'ELITE', lock: 0.45, fireInt: 0.4,  head: 0.25, react: 0.18, spread: 0.016, lockBreak: 0.3, dodge: 0.5, wobble: 0.012 },
 };
-const aimLevel = () => AIMBOT_LEVELS[G.cfg && G.cfg.aimLevel] || AIMBOT_LEVELS.pro;
+/* Bots scale with the real players' loadouts (the strongest one in the match decides):
+   tier 0: standard guns · tier 1: someone has the crystal rifle · tier 2: someone has a VOID weapon or the minigun.
+   Each tier multiplies the bots' aim settings (smaller spread / reaction / lock-on / time between shots = stronger,
+   smaller lockBreak = harder to shake off), adds to their headshot chance and multiplies their health. */
+const BOT_BOOST = [
+  { spread: 1, react: 1, lock: 1, fireInt: 1, lockBreak: 1, head: 0, hp: 1 },
+  { spread: 0.8, react: 0.8, lock: 0.85, fireInt: 0.9, lockBreak: 0.8, head: 0.05, hp: 1.15, label: 'CRYSTAL RIFLE DETECTED' },
+  { spread: 0.5, react: 0.55, lock: 0.65, fireInt: 0.7, lockBreak: 0.4, head: 0.15, hp: 1.6, label: 'VOID / INFERNO WEAPONS DETECTED' },
+];
+function loadoutTier(p) {
+  if (p.skins && SKIN_SLOTS.some(w => p.skins[w] === 'void')) return 2;
+  if (p.weapon === 'minigun') return 2;
+  return p.weapon === 'crystal' ? 1 : 0;
+}
+// the tier for this match: worked out when it starts and whenever someone joins or leaves online
+function refreshBotTier() {
+  G.botTier = G.players.filter(p => !p.isBot && !p.left).reduce((t, p) => Math.max(t, loadoutTier(p)), 0);
+  return G.botTier;
+}
+const botBoost = () => BOT_BOOST[G.botTier || 0];
+const boostCache = new Map();
+function boosted(base) {
+  const t = G.botTier || 0;
+  if (!t) return base;
+  const key = (base.name || base.react + '|' + base.spread) + '#' + t;
+  let c = boostCache.get(key);
+  if (!c) {
+    const B = BOT_BOOST[t];
+    c = Object.assign({}, base, { spread: base.spread * B.spread, react: base.react * B.react, head: Math.min(0.6, (base.head || 0) + B.head) });
+    if (base.lock != null) Object.assign(c, { lock: base.lock * B.lock, fireInt: base.fireInt * B.fireInt, lockBreak: base.lockBreak * B.lockBreak });
+    if (base.reaction != null) c.reaction = base.reaction * B.react;
+    boostCache.set(key, c);
+  }
+  return c;
+}
+const aimLevel = () => boosted(AIMBOT_LEVELS[G.cfg && G.cfg.aimLevel] || AIMBOT_LEVELS.pro);
+/* Online, with 2 or more real players in the match: VOID ability cooldowns are this many times longer */
+const VOID_ONLINE_CD = 3;
+const voidCdMult = () => (G.net && G.players.filter(p => !p.isBot && !p.left).length >= 2 ? VOID_ONLINE_CD : 1);
 // "solo" rules (aimbots, magazines, headshots) apply to Lone Wolf and Bot Rush
 const isSurvival = () => !!G.cfg && (G.cfg.mode === 'survival' || G.cfg.mode === 'rush');
 const isWaves = () => !!G.cfg && G.cfg.mode === 'survival';
@@ -314,6 +357,7 @@ function startMatch(cfg, attract) {
     G.players.push(p);
     if (isHuman) G.human = p;
   }
+  refreshBotTier();
   for (const p of G.players) spawnPlayer(p, true);
   G.cam.follow = G.human || G.players[0];
   G.cam.x = G.cam.follow.x; G.cam.y = G.cam.follow.y;
@@ -336,6 +380,7 @@ function startOnline(cfg) {
   });
   G.byId = G.players.slice();
   G.human = G.players[me];
+  refreshBotTier();
   for (const p of G.players) spawnPlayer(p, true);
   // guests wait for the host's first snapshot to learn where everyone spawned
   if (role === 'guest') for (const p of G.players) p.spawnCount = 0;
@@ -354,6 +399,7 @@ function startSurvival(cfg) {
   h.skins = cleanSkins(cfg.skins);
   h.maxHp = SURV.PLAYER_HP;
   G.players.push(h); G.human = h;
+  refreshBotTier();
   spawnPlayer(h, true);
   G.cam.follow = h; G.cam.x = h.x; G.cam.y = h.y;
   G.state = 'countdown'; G.countdown = 3;
@@ -455,6 +501,7 @@ function spawnPlayer(p, initial) {
   p.spawnCount = (p.spawnCount || 0) + 1;
   p.mag = gunStats(p).mag; p.slot = 'gun'; p.superCd = 0; p.swingT = 0;
   p.slashAmmo = SKINS.void.slash.charges; p.slashReloadT = 0; p.slashWindT = 0;
+  if (p.isBot) p.maxHp = Math.round((isSurvival() ? SURV.BOT_HP : 100) * botBoost().hp);   // tougher bots against strong loadouts
   p.vx = p.vy = 0; p.z = p.vz = 0; p.falling = false; p.hp = p.maxHp; p.ammo = p.mag; p.reloadT = 0; p.overshield = 0; p.alive = true; p.spawnProt = initial ? 0 : CFG.SPAWN_PROT;
   p.heat = 0; p.overheated = false; p.charge = 0; p.charging = false; p.dashCd = 0; p.dashT = 0;
   p.power = { rapid: 0, rico: 0, haste: 0 }; p.damagers.clear(); p.streak = 0;
@@ -528,16 +575,17 @@ function hitPlayer3D(ox, oy, dx, dy, zs, k, p, thick = 0) {
   return best;
 }
 
-function traceBeam(shooter, ox, oy, ang, pierce, rico, vert) {
+// opts: maxBounce / len override the bounce limit and range; hitSelf lets the beam hit its own shooter after a bounce
+function traceBeam(shooter, ox, oy, ang, pierce, rico, vert, opts = {}) {
   let dx = Math.cos(ang), dy = Math.sin(ang);
-  let remaining = CFG.BEAM_LEN, bounces = 0;
-  const maxBounce = rico ? 4 : 3;
+  let remaining = opts.len || CFG.BEAM_LEN, bounces = 0;
+  const maxBounce = opts.maxBounce != null ? opts.maxBounce : rico ? 4 : 3;
   const segs = [], hits = [], hitSet = new Set(), bouncePts = [];
   const thick = shooter && !shooter.isBot ? CFG.PLAYER_BEAM_R : 0;   // real players shoot thicker lasers
   const k = vert ? vert.k : 0;
   let zs = vert ? vert.z : 40;
   const seg = (ex, ey, t) => segs.push([ox, oy, ex, ey, zs, zs + k * t]);
-  for (let iter = 0; iter < 8; iter++) {
+  for (let iter = 0; iter < Math.max(8, maxBounce + 2); iter++) {
     let best = remaining, bn = null, bw = null, floor = false;
     if (vert && k) {
       // the beam dies when it reaches the floor or flies out of the arena
@@ -550,7 +598,8 @@ function traceBeam(shooter, ox, oy, ang, pierce, rico, vert) {
     }
     let nearestP = null, nearestT = best, nearestHead = false;
     for (const p of G.players) {
-      if (!p.alive || !isEnemy(shooter, p) || hitSet.has(p)) continue;
+      const self = opts.hitSelf && p === shooter && bounces > 0;
+      if (!p.alive || hitSet.has(p) || !(isEnemy(shooter, p) || self)) continue;
       let t, head;
       if (vert) { const r = hitPlayer3D(ox, oy, dx, dy, zs, k, p, thick); if (!r) continue; t = r.t; head = r.head; }
       else { t = rayCircle(ox, oy, dx, dy, p.x, p.y, p.r + 1 + thick); head = isHead(ox, oy, dx, dy, p, thick); }
@@ -600,11 +649,21 @@ function beamVert(p) {
   return { z: gz, k: (aimZ - gz) / dist };
 }
 
-function fireBeam(p, charged, chargeAmt, angOverride) {
+// opts.ricochet: an INFERNO super charge beam: flat, doesn't pierce, bounces until it hits someone (you included)
+function fireBeam(p, charged, chargeAmt, angOverride, opts = {}) {
   const ang = angOverride == null ? p.angle : angOverride;
-  const vert = beamVert(p);
+  let vert = beamVert(p);
+  if (opts.ricochet && vert) vert = { z: V3.GUN_Z + p.z, k: 0 };   // chest height, so it doesn't headshot every bounce
   // super charge bounces off every wall (like the Ricochet power-up), not only mirrors
-  const res = traceBeam(p, p.x, p.y, ang, charged, p.power.rico > 0 || charged, vert);
+  const res = opts.ricochet
+    ? traceBeam(p, p.x, p.y, ang, false, true, vert, { maxBounce: 14, len: 9000, hitSelf: true })
+    : traceBeam(p, p.x, p.y, ang, charged, p.power.rico > 0 || charged, vert);
+  // hit by your own INFERNO ricochet: no damage, but you're burned (slowed)
+  res.hits = res.hits.filter(h => {
+    if (h.p !== p) return true;
+    burnSelf(p, h.x, h.y, h.z);
+    return false;
+  });
   // a VOID KATANA held toward the shot blocks it: no damage, and the shot is deflected off the blade
   res.hits = res.hits.filter(h => {
     if (!katanaBlocks(h.p, p.x, p.y)) return true;
@@ -634,7 +693,7 @@ function fireBeam(p, charged, chargeAmt, angOverride) {
     // headshots do double damage in every mode
     const head = h.head;
     // super charge: 35-100 to the body in Arena Tag, 25-75 in Lone Wolf / Bot Rush (aimbots have 150 HP); doubled on the head
-    const base = charged ? (surv ? 25 + 50 * chargeAmt : 35 + 65 * chargeAmt) : (gunStats(p).dmg || CFG.DMG);
+    const base = (charged ? (surv ? 25 + 50 * chargeAmt : 35 + 65 * chargeAmt) : (gunStats(p).dmg || CFG.DMG)) * (opts.ricochet ? WEAPONS.minigun.superDmg : 1);
     const dmg = head ? base * 2 : base;
     damage(h.p, dmg, p, { charged, bounces: h.bounces, fromX: p.x, fromY: p.y, head });
   }
@@ -663,9 +722,21 @@ function fireBeam(p, charged, chargeAmt, angOverride) {
 // Visuals and sound for a shot. Online guests replay this from the host's events.
 function beamFx(p, res, charged, chargeAmt) {
   const s0 = res.segs[0];
-  const color = p.color;
+  const inferno = p.weapon === 'minigun' && p.slot !== 'knife';
+  const color = inferno ? (charged ? '#ff5a1f' : '#ffb020') : p.color;   // INFERNO shots burn orange
   // real players' lasers look thicker too (they also hit a wider area, see traceBeam)
-  const width = (charged ? 4 + chargeAmt * 6 : 2.4) * (p.isBot ? 1 : 1.7);
+  const width = (charged ? 4 + chargeAmt * 6 : 2.4) * (p.isBot ? 1 : 1.7) * (inferno && charged ? 0.5 : 1);   // five at once: thinner each
+  if (inferno) {
+    // embers trailing along the beam (lots on the super charges), and a burst of flame at every bounce
+    for (const sg of res.segs) {
+      const L = Math.hypot(sg[2] - sg[0], sg[3] - sg[1]), step = charged ? 120 : 240;
+      for (let d = step * Math.random(); d < L; d += step) {
+        const f = d / L;
+        sparks(sg[0] + (sg[2] - sg[0]) * f, sg[1] + (sg[3] - sg[1]) * f, Math.random() < 0.5 ? '#ff7a1a' : '#ffd25a', charged ? 2 : 1, 90, 0.45, sg[4] + (sg[5] - sg[4]) * f);
+      }
+    }
+    for (const b of res.bouncePts) { glowPuff(b.x, b.y, '#ff6a00', 34, 0.25, b.z); sparks(b.x, b.y, '#ffd25a', 5, 200, 0.3, b.z); }
+  }
   G.beams.push({ segs: res.segs, color, width, life: charged ? 0.4 : 0.14, max: charged ? 0.4 : 0.14, charged, shooter: p });
   // in first person your own muzzle flash is drawn on the weapon model instead
   if (!(p === G.human && G.view === 'fps' && !G.attract)) glowPuff(s0[0], s0[1], color, charged ? 60 : 30, 0.12, s0[4]);
@@ -816,7 +887,10 @@ function updatePlayer(p, dt) {
 function movePlayer(p, dt, canAct) {
   p.dashCd = Math.max(0, p.dashCd - dt);
   const haste = p.power.haste > 0;
-  const speed = CFG.SPEED * (haste ? 1.4 : 1) * (p.charging ? 0.55 : 1) * (p.slot === 'knife' ? KNIFE.speed : 1);
+  p.burnT = Math.max(0, (p.burnT || 0) - dt);
+  const heavy = p.weapon === 'minigun' && p.slot !== 'knife';
+  const speed = CFG.SPEED * (haste ? 1.4 : 1) * (p.charging ? 0.55 : 1) * (p.slot === 'knife' ? KNIFE.speed : 1)
+    * (heavy ? WEAPONS.minigun.speed : 1) * (p.burnT > 0 ? WEAPONS.minigun.burnSlow : 1);   // INFERNO: heavy, and burned if you hit yourself
   const airborne = p.z > 0;
   const phys = G.map.phys;
   if (p.falling) {
@@ -960,12 +1034,12 @@ function updateWeapons(p, dt) {
         netEvent({ k: 'vwind', s: p.id });
         const a = audioFor(p.x, p.y); Sound.sfx.swap(a.v, a.pan);
         p.slashAmmo--;
-        p.superCd = p.superMax = SKINS.void.slash.cd;
-        if (p.slashAmmo <= 0) p.slashReloadT = SKINS.void.slash.reload;
+        p.superCd = p.superMax = SKINS.void.slash.cd * voidCdMult();
+        if (p.slashAmmo <= 0) p.slashReloadT = p.slashReloadMax = SKINS.void.slash.reload * voidCdMult();
       }
     } else {
       gravityCrush(p);
-      p.superCd = p.superMax = SKINS.void.gravity.cd;
+      p.superCd = p.superMax = SKINS.void.gravity.cd * voidCdMult();
     }
     return;
   }
@@ -980,9 +1054,14 @@ function updateWeapons(p, dt) {
     if (p === G.human) Sound.chargeStop();
     if (p.charge >= 0.25) {
       const c = p.charge;
-      fireBeam(p, true, c, p.ai ? botAimAngle(p) : null);
+      if (p.weapon === 'minigun' && p.slot !== 'knife') {
+        // INFERNO: 5 fire beams at once out of the barrels, ricocheting until they hit someone
+        const M = WEAPONS.minigun;
+        for (let i = 0; i < M.superBeams; i++) fireBeam(p, true, c, p.angle + (i - (M.superBeams - 1) / 2) * M.superFan, { ricochet: true });
+        infernoBlastFx(p);
+      } else fireBeam(p, true, c, p.ai ? botAimAngle(p) : null);
       p.vx -= Math.cos(p.angle) * 260 * c; p.vy -= Math.sin(p.angle) * 260 * c;
-      p.superCd = p.superMax = skinOf(p, p.weapon) === 'void' ? SKINS.void.rifleCd : CFG.SUPER_CD;
+      p.superCd = p.superMax = skinOf(p, p.weapon) === 'void' ? SKINS.void.rifleCd * voidCdMult() : CFG.SUPER_CD;
       p.fireCd = 0.3;
     }
     p.charge = 0;
@@ -1053,7 +1132,7 @@ function randn() { return (Math.random() + Math.random() + Math.random() - 1.5) 
 // How far an aimbot's shot can stray, in radians: wider on a long burst, while it moves, right after it
 // gets hit, and when you're dashing or in the air.
 // aim settings for a bot: the aimbot level in Lone Wolf / Bot Rush, its skill in Arena Tag
-const botAim = b => isSurvival() ? aimLevel() : b.diff;
+const botAim = b => isSurvival() ? aimLevel() : boosted(b.diff);
 
 // A bot's crosshair chases its target with a delay (its reaction time); when it first spots someone it flicks
 // roughly onto them. It never leads a moving target, so strafing, dashing and jumping make it miss.
@@ -1125,6 +1204,10 @@ function updateVoids(dt, guest) {
       G.parts.push({ k: 's', x: p.x + Math.cos(a) * r, y: p.y + Math.sin(a) * r, z: p.z + rand(30, 80), vx: -Math.cos(a) * r * 5 - Math.sin(a) * 160, vy: -Math.sin(a) * r * 5 + Math.cos(a) * 160, vz: 0, life: 0.18, max: 0.18, size: rand(1.5, 2.6), color: Math.random() < 0.6 ? '#b06bff' : '#ffffff' });
     }
   }
+  // burned players (INFERNO self-hit): flames licking up off them
+  for (const p of G.players) if (p.alive && p.burnT > 0 && Math.random() < 0.6) {
+    G.parts.push({ k: 's', x: p.x + rand(-14, 14), y: p.y + rand(-14, 14), z: (p.z || 0) + rand(10, 50), vx: 0, vy: 0, vz: 160, life: 0.4, max: 0.4, size: rand(1.8, 3), color: Math.random() < 0.5 ? '#ff6a00' : '#ffd25a' });
+  }
   // pinned players: purple streaks pressing down on them
   for (const p of G.players) if (p.alive && p.pinT > 0 && Math.random() < 0.5) {
     G.parts.push({ k: 's', x: p.x + rand(-16, 16), y: p.y + rand(-16, 16), z: rand(80, 140), vx: 0, vy: 0, vz: -420, life: 0.3, max: 0.3, size: rand(1.5, 2.5), color: Math.random() < 0.5 ? '#b06bff' : '#e2c8ff' });
@@ -1171,6 +1254,26 @@ function blockFx(v, x, y, z) {
   v.swingT = 0.18;
   const a = audioFor(x, y); Sound.sfx.slash(a.v * 0.8, a.pan);
   if (v === G.human) floatText(v.x, v.y - 34, 'BLOCKED', '#e2c8ff', 15);
+}
+
+// INFERNO: the volley leaves the barrels in a burst of fire
+function infernoBlastFx(p) {
+  const x = p.x + Math.cos(p.angle) * 30, y = p.y + Math.sin(p.angle) * 30, z = (p.z || 0) + 46;
+  glowPuff(x, y, '#ff5a1f', 90, 0.35, z); ring(x, y, '#ffb020', 60, 0.3, 4, z);
+  sparks(x, y, '#ff7a1a', 24, 320, 0.5, z); sparks(x, y, '#ffd25a', 12, 220, 0.4, z);
+  netEvent({ k: 'inferno', v: p.id });
+  if (p === G.cam.follow) shake(12);
+}
+// hit by your own INFERNO ricochet: burned and slowed for a while
+function burnSelf(p, x, y, z) {
+  p.burnT = WEAPONS.minigun.burnTime;
+  netEvent({ k: 'burn', v: p.id, x: Math.round(x), y: Math.round(y), z: Math.round(z || 40) });
+  burnFx(p, x, y, z);
+}
+function burnFx(p, x, y, z) {
+  glowPuff(x, y, '#ff5a1f', 70, 0.4, z); sparks(x, y, '#ff7a1a', 18, 260, 0.5, z);
+  const a = audioFor(x, y); Sound.sfx.hurt(a.v, a.pan);
+  if (p === G.human) { floatText(p.x, p.y - 34, 'BURNED · SLOWED', '#ff9a3a', 15); G.emit('burned'); }
 }
 
 // which VOID ability the super charge key fires right now ('slash', 'gravity' or none)
@@ -1291,7 +1394,7 @@ function collidePlayers() {
 function canSee(a, b) { return !segBlocked(a.x, a.y, b.x, b.y, 0); }
 
 function botThink(b) {
-  const ai = b.ai, D = b.diff;
+  const ai = b.ai, D = boosted(b.diff);   // bots sharpen up against strong loadouts
   // target acquisition
   let best = null, bd = 1250 * 1250;
   for (const p of G.players) {
@@ -1357,7 +1460,7 @@ function botThink(b) {
 }
 
 function botUpdate(b, dt) {
-  const ai = b.ai, D = b.diff;
+  const ai = b.ai, D = boosted(b.diff);   // bots sharpen up against strong loadouts
   ai.thinkT -= dt;
   if (ai.thinkT <= 0) { ai.thinkT = rand(0.18, 0.32); botThink(b); }
   if (ai.target && !ai.target.alive) ai.target = null;
@@ -2048,6 +2151,23 @@ function drawGun2D(p, rec, c = ctx) {
     c.strokeStyle = '#05060a'; c.lineWidth = 1.4;
     gunPart(c, '#1b1e25', () => { c.rect(20, -1.8, 2, 2.6); });                                                            // muzzle
     c.fillStyle = glow; c.fillRect(10, -1.6, 9, 1.2);                                                                  // neon strip
+  } else if (p.weapon === 'minigun') {
+    // INFERNO minigun: flame-painted housing, ammo drum, carry handle and a six-barrel cluster
+    gunPart(c, '#b3261e', () => { c.arc(9, 6, 5, 0, Math.PI * 2); });                                                       // ammo drum
+    gunPart(c, '#2a2224', () => { c.moveTo(6, 1); c.lineTo(10, 1); c.lineTo(9, 9); c.lineTo(5, 9); c.closePath(); });         // rear grip
+    gunPart(c, '#2a2224', () => { c.rect(24, 2, 3, 7); });                                                                  // front handle
+    gunPart(c, '#1c1517', () => { c.rect(0, -4.5, 20, 7.5); });                                                             // motor housing
+    gunPart(c, '#3d3a40', () => { c.rect(4, -8, 12, 1.6); c.rect(5, -8, 1.4, 4); c.rect(13.6, -8, 1.4, 4); });               // carry handle
+    gunPart(c, '#b3261e', () => { c.rect(19, -4, 3, 6.5); });                                                               // collar
+    gunPart(c, '#3d3a40', () => { c.rect(22, -3.4, 22, 5.2); });                                                            // barrel cluster
+    c.strokeStyle = 'rgba(0,0,0,0.6)'; c.lineWidth = 0.7;
+    c.beginPath(); for (const y of [-1.7, 0, 1.7]) { c.moveTo(22, y); c.lineTo(44, y); } c.stroke();
+    c.strokeStyle = '#05060a'; c.lineWidth = 1.4;
+    gunPart(c, '#b3261e', () => { c.rect(42, -4, 2.4, 6.4); });                                                             // hot muzzle clamp
+    c.fillStyle = '#ff7a1a'; c.beginPath(); c.moveTo(2, 2); c.quadraticCurveTo(7, -3, 9, -4); c.quadraticCurveTo(10, 0, 14, 2); c.closePath(); c.fill(); // painted flames
+    c.fillStyle = '#ffc23a'; c.beginPath(); c.moveTo(5, 2); c.quadraticCurveTo(8, -1, 9, -2); c.quadraticCurveTo(10, 0.5, 12, 2); c.closePath(); c.fill();
+    if (rec > 1) { c.fillStyle = 'rgba(255,140,30,0.9)'; c.beginPath(); c.moveTo(44.4, -3); c.lineTo(50 + rec * 2, 0); c.lineTo(44.4, 2.6); c.closePath(); c.fill(); } // muzzle fire
+    c.fillStyle = glow; c.fillRect(1, 1.4, 16, 1);                                                                          // neon strip
   } else if (p.weapon === 'crystal') {
     // PRISM crystal rifle ("Crystal Fury"): dark frame overgrown with purple and blue crystal shards
     const V = '#8a4dff', I = '#6f3be0', A = '#7fa8ff', P = '#d6d0ff';

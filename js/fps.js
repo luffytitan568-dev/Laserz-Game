@@ -559,7 +559,7 @@ const FPS = (() => {
     aura.scale.set(70, 110, 1); aura.position.y = 36; g.add(aura);
     // cartoon gun in the hands, pointing forward (+x in the operator's frame)
     const gm = makeGunModel(p.weapon, p.color, 0.4, skinOf(p, p.weapon));
-    const gs = p.weapon === 'pistol' ? 1.25 : 1.0;
+    const gs = p.weapon === 'pistol' ? 1.25 : p.weapon === 'minigun' ? 0.9 : 1.0;
     gm.group.scale.setScalar(gs);
     gm.group.rotation.y = -Math.PI / 2;
     gm.group.position.set(p.weapon === 'pistol' ? 26 : 28, 51, 8);   // grip in the right hand (rifle and crystal rifle alike)
@@ -576,7 +576,7 @@ const FPS = (() => {
     const orb = new THREE.Mesh(new THREE.SphereGeometry(4 / gs, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }));
     orb.position.copy(gm.muzzle.position); gm.group.add(orb);
     world.add(g);
-    return { g, skin, shirt, pants, headMat, glowMat, gunGlow: gm.glow, gunGroup: gm.group, knifeGroup: km.group, shield, shieldMat, orb, halo, aura, legL, legR, armL, armR, phase: Math.random() * 6, color: p.color };
+    return { g, skin, shirt, pants, headMat, glowMat, gunGlow: gm.glow, gunGroup: gm.group, gunFx: gm.spin ? gm : null, heatState: { spin: 0, heat: 0 }, knifeGroup: km.group, shield, shieldMat, orb, halo, aura, legL, legR, armL, armR, phase: Math.random() * 6, color: p.color };
   }
 
   const AIM_POSE = { r: [1.33, 0.42], l: [1.38, -1.05] };   // [lift forward, turn inward]
@@ -622,6 +622,7 @@ const FPS = (() => {
       m.armL.rotation.set(0, 0, Math.sin(m.phase) * 0.5 * Math.min(1, Math.hypot(p.vx || 0, p.vy || 0) / CFG.SPEED));
       return;
     }
+    if (m.gunFx) animateMinigun(m.gunFx, m.heatState, p.recoil > 0.3, p.recoil, p.charging ? p.charge : 0, dt, G.time);
     m.armR.rotation.set(0, AIM_POSE.r[1], AIM_POSE.r[0] + kick);
     m.armL.rotation.set(0, AIM_POSE.l[1], AIM_POSE.l[0] + kick);
   }
@@ -776,6 +777,8 @@ const FPS = (() => {
       gunPart(g, box(0.3, 0.45, 8), glow, 1.16, 1.35, -4.2, 0, 0);                        // neon strip
       gunPart(g, box(0.3, 0.45, 8), glow, -1.16, 1.35, -4.2, 0, 0);
       muzzle.position.set(0, 1.2, -10.9);
+    } else if (weapon === 'minigun') {
+      return makeMinigun(g, glow, muzzle, outline);
     } else if (weapon === 'crystal') {
       // PRISM crystal rifle ("Crystal Fury"): a dark purple-black frame overgrown with purple and blue crystal
       // shards: a spiky cluster on top, a glowing diamond on each side, shards along the barrel, a crystal
@@ -850,6 +853,84 @@ const FPS = (() => {
     return { group: g, muzzle, glow };
   }
 
+  // INFERNO minigun: a black-and-red motor housing painted with flames, a carry handle, a rear grip and a front
+  // handle (it's held with both hands), a big ammo drum, and six barrels that spin up and glow red-hot.
+  // Returns the extra parts the renderer animates: spin (the barrel cluster), heat (the glowing barrel tips),
+  // flames (the muzzle fire) and embers (sparks drifting off the gun).
+  function makeMinigun(g, glow, muzzle, outline) {
+    const dark = toon(0x1c1517), red = toon(0xb3261e), steel = toon(0x3d3a40), char = toon(0x2a2224);
+    const flameA = toon(0xff7a1a), flameB = toon(0xffc23a);
+    gunPart(g, box(4.6, 4.8, 11), dark, 0, 0, 0, 0, outline);                  // motor housing
+    gunPart(g, box(4.9, 1.6, 9), red, 0, 1.9, -0.4, 0, outline * 0.6);        // red top plate
+    gunPart(g, cyl(2.6, 4), char, 0, 0, 7, 0, outline);                        // motor cap
+    gunPart(g, box(0.8, 1.8, 0.8), steel, 0, 3.3, 2.6, 0, outline * 0.6);      // carry handle posts
+    gunPart(g, box(0.8, 1.8, 0.8), steel, 0, 3.3, -3, 0, outline * 0.6);
+    gunPart(g, box(0.9, 0.8, 6.4), steel, 0, 4.4, -0.2, 0, outline * 0.6);     // carry handle
+    gunPart(g, box(1.9, 4.8, 2.4), char, 0, -4.4, 3.4, 0.3, outline);          // rear grip (right hand)
+    gunPart(g, box(0.45, 1.3, 0.45), steel, 0, -2.9, 1.6, 0.3, 0);            // trigger
+    gunPart(g, box(1.8, 5, 2.2), char, 0, -4.6, -9.6, -0.15, outline);         // front handle (left hand)
+    // ammo drum on the left with a feed chute
+    const drum = gunPart(g, new THREE.CylinderGeometry(3.6, 3.6, 3, 16), red, -4.4, -2.6, 1, 0, outline);
+    drum.rotation.z = Math.PI / 2;
+    gunPart(g, box(1.6, 1.4, 4), steel, -2.6, -0.4, -2.2, 0, outline * 0.6);
+    // flames painted down each side of the housing
+    for (const sx of [-1, 1]) for (const [y, z, h, w, m] of [[-1.2, 2.2, 1.4, 6, flameA], [0.2, 1, 1, 4.4, flameB], [-0.6, -2.8, 1.2, 3.2, flameA]]) {
+      const f = new THREE.Mesh(box(0.2, h, w), m); f.position.set(sx * 2.4, y, z); f.rotation.x = 0.35; g.add(f);
+    }
+    // the spinning barrel cluster
+    const spin = new THREE.Group(); spin.position.set(0, 0.4, -6); g.add(spin);
+    gunPart(spin, cyl(1.1, 22), steel, 0, 0, -11, 0, 0);                        // centre spindle
+    const heat = new THREE.MeshBasicMaterial({ color: 0xff3a00, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+    for (let i = 0; i < 6; i++) {
+      const a = i / 6 * Math.PI * 2, x = Math.cos(a) * 2, y = Math.sin(a) * 2;
+      gunPart(spin, cyl(0.62, 21), dark, x, y, -11, 0, outline * 0.5);         // barrel
+      const t = new THREE.Mesh(cyl(0.72, 5), heat); t.position.set(x, y, -19.6); spin.add(t);   // red-hot tip
+    }
+    for (const z of [-1.5, -11, -20.5]) {                                       // clamps holding the barrels together
+      const c = new THREE.Mesh(new THREE.TorusGeometry(2.6, 0.55, 6, 18), z === -20.5 ? red : steel); c.position.z = z; spin.add(c);
+    }
+    gunPart(g, cyl(3.4, 2.4), red, 0, 0.4, -5, 0, outline);                    // barrel shroud collar
+    // muzzle flames: three cones blasting forward plus a hot core
+    const flames = new THREE.Group(); flames.position.set(0, 0.4, -28.6); g.add(flames);
+    const flameMats = [addMat(0xff4a00, 0.85), addMat(0xffa21a, 0.9), addMat(0xfff0a0, 1)];
+    flameMats.forEach((m, i) => {
+      const geo = new THREE.ConeGeometry(3.2 - i * 0.9, 9 - i * 2.4, 10, 1, true); geo.rotateX(-Math.PI / 2); geo.translate(0, 0, -(4.5 - i * 1.2));
+      flames.add(new THREE.Mesh(geo, m));
+    });
+    flames.visible = false;
+    // embers drifting up off the barrels
+    const emberMat = addMat(0xff8a2a, 1);
+    const embers = [0, 1, 2, 3, 4].map(() => { const e = new THREE.Mesh(new THREE.OctahedronGeometry(0.45, 0), emberMat); g.add(e); return e; });
+    // neon strips in the team colour
+    gunPart(g, box(0.3, 0.5, 9), glow, 2.36, -1.6, 0, 0, 0);
+    gunPart(g, box(0.3, 0.5, 9), glow, -2.36, -1.6, 0, 0, 0);
+    muzzle.position.set(0, 0.4, -28.4);
+    g.add(muzzle);
+    return { group: g, muzzle, glow, spin, heat, flames, flameMats, embers };
+  }
+  // spin the barrels, heat them up, flare the muzzle fire and drift the embers. heatState is { spin, heat } kept per gun.
+  function animateMinigun(m, st, firing, recoil, charge, dt, t) {
+    if (!m || !m.spin) return;
+    st.spin += ((firing ? 30 : charge > 0 ? 8 + charge * 22 : 0) - st.spin) * Math.min(1, dt * (firing ? 6 : 1.6));
+    st.heat = clamp(st.heat + (firing ? dt * 0.45 : -dt * 0.3) + (charge > 0 ? dt * 0.3 : 0), 0, 1);
+    m.spin.rotation.z += st.spin * dt;
+    m.heat.opacity = Math.max(st.heat * 0.9, charge * 0.9);
+    const flare = Math.max(recoil > 0.35 ? recoil : 0, charge * 0.7);
+    m.flames.visible = flare > 0.05;
+    if (m.flames.visible) {
+      const f = flare * (0.75 + Math.random() * 0.5);
+      m.flames.scale.set(0.6 + f * 0.8, 0.6 + f * 0.8, 0.4 + f * (1 + Math.random()));
+      m.flames.rotation.z = Math.random() * Math.PI;
+    }
+    const hot = Math.max(st.heat, charge, flare * 0.6);
+    m.embers.forEach((e, i) => {
+      const ph = (t * (0.9 + i * 0.17) + i * 0.37) % 1;
+      e.visible = hot > 0.15;
+      e.position.set(Math.sin(i * 2.3 + t * 3) * 2.5, 2 + ph * 7, -10 - i * 3.2 - ph * 2);
+      e.scale.setScalar((1 - ph) * (0.6 + hot));
+    });
+  }
+
   // cartoon combat knife, forward is -z
   function makeKnifeModel(color, outline = 0.25, gunSkin = '') {
     const g = new THREE.Group();
@@ -896,6 +977,7 @@ const FPS = (() => {
   const VIEW = {
     rifle:  { pos: [4.3, -5.0, -7.6], scale: 0.36 },
     crystal: { pos: [4.4, -5.4, -7.9], scale: 0.29 },
+    minigun: { pos: [2.3, -3.1, -10.6], scale: 0.22 },
     pistol: { pos: [3.4, -4.2, -7.4], scale: 0.5 },
     knife:  { pos: [5.2, -4.8, -8.5], scale: 0.42 },
   };
@@ -904,7 +986,7 @@ const FPS = (() => {
   function buildGun() {
     gun = new THREE.Group();
     camera.add(gun);
-    for (const w of ['rifle', 'pistol', 'crystal', 'knife', 'void-rifle', 'void-pistol', 'void-knife']) {
+    for (const w of ['rifle', 'pistol', 'crystal', 'minigun', 'knife', 'void-rifle', 'void-pistol', 'void-knife']) {
       const base = w.replace('void-', ''), sk = w.startsWith('void-') ? 'void' : '';
       const m = base === 'knife' ? makeKnifeModel('#27e8ff', 0.25, sk) : makeGunModel(base, '#27e8ff', 0.3, sk);
       m.group.scale.setScalar(VIEW[w].scale);
@@ -916,6 +998,16 @@ const FPS = (() => {
           gunPart(m.group, box(3, 3, 3.2), skinM, 0, y, z, 0, 0.35);
           gunPart(m.group, box(3.3, 3.3, 9), sleeveM, 0.6, y - 2.6, z + 5.5, 0.55, 0.35);
         }
+      }
+      if (w === 'minigun') {
+        // INFERNO is held with both hands: right hand on the rear grip, left hand on the front handle
+        const skinM = toon(NOOB.skin), sleeveM = toon(NOOB.shirt);
+        gunPart(m.group, box(3.2, 3.2, 3.4), skinM, 0.2, -4.6, 3.6, 0.3, 0.35);
+        gunPart(m.group, box(3.5, 3.5, 12), sleeveM, 1.4, -7.4, 10.2, 0.5, 0.35);
+        const lh = gunPart(m.group, box(3.2, 3.2, 3.4), skinM, -0.2, -4.4, -9.6, -0.15, 0.35);
+        const ls = gunPart(m.group, box(3.5, 3.5, 16), sleeveM, -5.4, -7.4, -2.4, 0.42, 0.35);
+        lh.rotation.y = 0.1; ls.rotation.y = -0.62;
+        m.heatState = { spin: 0, heat: 0 };
       }
       m.orb = new THREE.Mesh(new THREE.SphereGeometry(1.2, 12, 8), new THREE.MeshBasicMaterial({ color: 0xffffff }));
       m.orb.position.copy(m.muzzle.position);
@@ -984,6 +1076,11 @@ const FPS = (() => {
       vk.aura.scale.set(1 + charge * 0.8, 1 + charge * 0.5, 1);
       const spin = 2.4 + charge * 14, rad = 2 - charge * 1.1;
       vk.orbs.forEach((o, i) => { const a = G.time * spin + i * 2.1, z = -10 - ((G.time * (9 + charge * 30) + i * 8) % 24); o.position.set(Math.cos(a) * rad, 1.2 + Math.sin(a) * rad, z); o.rotation.y += 0.2; o.scale.setScalar(1 + charge); });
+    }
+    // INFERNO: barrels spin up while you fire (and while charging), glow red-hot, and the muzzle spits fire
+    if (activeWeapon === 'minigun') {
+      const mg = viewModels.minigun;
+      animateMinigun(mg, mg.heatState, Input.lmb && h.ammo > 0 && !(h.reloadT > 0) || h.recoil > 0.5, h.recoil, h.charging ? h.charge : 0, dt, G.time);
     }
     let c = col(h.color);
     if (h.reloadT > 0 && !activeWeapon.endsWith('knife')) c = col('#ffb627');

@@ -84,7 +84,7 @@ function initMenu() {
   requestAnimationFrame(() => mapCards.querySelectorAll('.card').forEach(c => drawMapPreview(c.querySelector('canvas'), c.dataset.map)));
 
   document.querySelectorAll('#weapon-cards .card').forEach(c => c.addEventListener('click', () => {
-    if (c.dataset.weapon === 'crystal' && !crystalUnlocked()) { lockedToast(); return; }
+    if (!weaponUnlocked(c.dataset.weapon)) { lockedToast(c.dataset.weapon); return; }
     setup.weapon = c.dataset.weapon; saveSetup(); refreshMenu(); Sound.sfx.uiSelect();
   }));
   requestAnimationFrame(() => document.querySelectorAll('#weapon-cards .card').forEach(c => drawGunPreview(c.querySelector('canvas'), c.dataset.weapon)));
@@ -105,10 +105,13 @@ function initMenu() {
   $('menu-tip').innerHTML = `<b>TIP</b>${pick(TIPS)}`;
 }
 
-/* The PRISM crystal rifle unlocks after 40 tags (your career total, across every mode). */
-const crystalUnlocked = () => (career.tags || 0) >= WEAPONS.crystal.unlockTags;
-// the gun you actually carry: a locked crystal rifle falls back to the VK-47
-const myWeapon = () => (setup.weapon === 'crystal' && !crystalUnlocked()) || !WEAPONS[setup.weapon] ? 'rifle' : setup.weapon;
+/* Some guns unlock after a number of career tags (across every mode): the PRISM crystal rifle at 40,
+   the INFERNO minigun at 750. */
+const weaponUnlocked = w => !WEAPONS[w] || !WEAPONS[w].unlockTags || (career.tags || 0) >= WEAPONS[w].unlockTags;
+const crystalUnlocked = () => weaponUnlocked('crystal');
+const WEAPON_NOTES = { crystal: '50 rounds. Every click fires a burst of 5.', minigun: '120 rounds · 10 per click · 5 ricochet fire super charges · heavy (75% speed)' };
+// the gun you actually carry: a locked gun falls back to the VK-47
+const myWeapon = () => !WEAPONS[setup.weapon] || !weaponUnlocked(setup.weapon) ? 'rifle' : setup.weapon;
 /* Weapon skins (VOID) unlock after 100 career tags; until then everything uses the standard look. */
 const skinsUnlocked = () => (career.tags || 0) >= SKINS.void.unlockTags;
 const mySkins = () => skinsUnlocked() ? cleanSkins(setup.skins) : cleanSkins(null);
@@ -129,9 +132,9 @@ document.querySelectorAll('#skin-rows .skin-row').forEach(row => row.querySelect
   }
   setup.skins = Object.assign({}, setup.skins, { [row.dataset.w]: b.dataset.v }); saveSetup(); refreshSkins(); Sound.sfx.uiSelect();
 })));
-function lockedToast() {
-  const left = WEAPONS.crystal.unlockTags - (career.tags || 0);
-  toast(`TAG ${left} MORE TIME${left === 1 ? '' : 'S'} TO UNLOCK THE CRYSTAL RIFLE`);
+function lockedToast(w = 'crystal') {
+  const left = WEAPONS[w].unlockTags - (career.tags || 0);
+  toast(`TAG ${left} MORE TIME${left === 1 ? '' : 'S'} TO UNLOCK THE ${w === 'minigun' ? 'INFERNO MINIGUN' : 'CRYSTAL RIFLE'}`);
   Sound.sfx.ui();
 }
 function drawGunPreview(canvas, weapon, skin = '') {
@@ -170,10 +173,12 @@ function refreshMenu() {
   document.querySelectorAll('.aim-name').forEach(e => { e.textContent = L.name; });
   document.querySelectorAll('.aim-lock').forEach(e => { e.textContent = L.lock + ' s'; });
   document.querySelectorAll('#weapon-cards .card').forEach(c => c.classList.toggle('active', c.dataset.weapon === myWeapon()));
-  const unlocked = crystalUnlocked(), need = WEAPONS.crystal.unlockTags;
-  document.querySelector('#weapon-cards .card.crystal').classList.toggle('locked', !unlocked);
+  for (const w of Object.keys(WEAPON_NOTES)) {
+    const open = weaponUnlocked(w), need = WEAPONS[w].unlockTags;
+    document.querySelector(`#weapon-cards .card[data-weapon="${w}"]`).classList.toggle('locked', !open);
+    $(w + '-note').textContent = open ? WEAPON_NOTES[w] : `LOCKED · TAG ${need} TIMES TO UNLOCK (${Math.min(career.tags, need)} / ${need})`;
+  }
   refreshSkins();
-  $('crystal-note').textContent = unlocked ? '50 rounds. Every click fires a burst of 5.' : `LOCKED · TAG ${need} TIMES TO UNLOCK (${Math.min(career.tags, need)} / ${need})`;
   $('bots-val').textContent = setup.players;
   // version 1 = Arena Tag, 2 = Lone Wolf, 3 = Bot Rush
   document.body.classList.toggle('v2', setup.version === 2 || setup.version === 3);
@@ -258,14 +263,19 @@ function deploy() {
 
 /* ---------------------------- first-person pointer lock ---------------------------- */
 let ignoreUnlock = false;
+// set when the browser refuses to capture the mouse (some browsers, or the game embedded in another app):
+// the game then plays without capture instead of blocking clicks
+let lockFailed = false;
 const mouseLocked = () => document.pointerLockElement === canvas;
+document.addEventListener('pointerlockerror', () => { lockFailed = true; document.body.classList.add('nolock'); });
 // in a match but the browser isn't giving us the mouse (lock refused, lost, or not asked for yet)
-const needsMouse = () => G.view === 'fps' && !G.attract && !!G.human && !screen && !mouseLocked() &&
+const needsMouse = () => G.view === 'fps' && !G.attract && !!G.human && !screen && !mouseLocked() && !lockFailed &&
   (G.state === 'playing' || G.state === 'countdown') && document.body.classList.contains('playing');
 function lockPointer() {
   if (G.view !== 'fps' || mouseLocked()) return;
   // raw mouse input (no OS acceleration) makes turning 1:1 with your hand; fall back where it isn't supported
-  const plain = () => { try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) { /* not available */ } };
+  const fail = () => { lockFailed = true; document.body.classList.add('nolock'); };
+  const plain = () => { try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(fail); } catch (e) { fail(); } };
   try {
     const r = canvas.requestPointerLock({ unadjustedMovement: true });
     if (r && r.catch) r.catch(plain);
@@ -278,6 +288,7 @@ function unlockPointer() {
 }
 document.addEventListener('pointerlockchange', () => {
   document.body.classList.toggle('locked', mouseLocked());
+  if (mouseLocked()) { lockFailed = false; document.body.classList.remove('nolock'); }   // a fallback request worked after all
   Input.lookX = Input.lookY = 0;   // drop any movement from before the mouse was captured
   if (document.pointerLockElement) return;
   if (ignoreUnlock) { ignoreUnlock = false; return; }
@@ -594,8 +605,10 @@ function renderLobby() {
   segSet('lb-mode', st.mode); segSet('lb-map', st.map); segSet('lb-time', st.minutes); segSet('lb-diff', st.diff); segSet('lb-tod', st.timeOfDay || 'night');
   const meL = L.players.find(p => p.pid === Net.myPid);
   segSet('lb-weapon', meL && meL.weapon ? meL.weapon : myWeapon());
-  const cb = document.querySelector('#lb-weapon button[data-v="crystal"]');
-  cb.classList.toggle('locked', !crystalUnlocked()); cb.title = crystalUnlocked() ? '' : `Tag ${WEAPONS.crystal.unlockTags} times to unlock`;
+  for (const w of Object.keys(WEAPON_NOTES)) {
+    const cb = document.querySelector(`#lb-weapon button[data-v="${w}"]`);
+    cb.classList.toggle('locked', !weaponUnlocked(w)); cb.title = weaponUnlocked(w) ? '' : `Tag ${WEAPONS[w].unlockTags} times to unlock`;
+  }
   $('lb-bots').value = st.bots; $('lb-bots').disabled = !host; $('lb-bots-val').textContent = st.bots;
   $('lb-start').classList.toggle('hidden', !host);
   $('lb-wait').classList.toggle('hidden', host);
@@ -609,7 +622,7 @@ $('lb-map').innerHTML = Object.keys(MAP_DEFS).map(k => `<button data-v="${k}">${
   }));
 });
 document.querySelectorAll('#lb-weapon button').forEach(b => b.addEventListener('click', () => {
-  if (b.dataset.v === 'crystal' && !crystalUnlocked()) { lockedToast(); return; }
+  if (!weaponUnlocked(b.dataset.v)) { lockedToast(b.dataset.v); return; }
   Sound.sfx.uiSelect(); setup.weapon = b.dataset.v; saveSetup(); Net.setWeapon(setup.weapon); renderLobby();
 }));
 $('lb-bots').addEventListener('input', () => { $('lb-bots-val').textContent = $('lb-bots').value; Net.setSettings({ bots: +$('lb-bots').value }); });
@@ -769,17 +782,20 @@ window.addEventListener('blur', () => { Input.keys = {}; Input.lmb = Input.rmb =
 window.addEventListener('mousemove', e => {
   Input.mx = e.clientX; Input.my = e.clientY;
   // only turn while the game has the mouse: otherwise your real cursor and the crosshair drift apart
-  if (G.view === 'fps' && !G.attract && mouseLocked() && (G.state === 'playing' || G.state === 'countdown')) {
+  if (G.view === 'fps' && !G.attract && (mouseLocked() || lockFailed) && (G.state === 'playing' || G.state === 'countdown')) {
     const dx = e.movementX || 0, dy = e.movementY || 0;
     // some browsers send a bogus huge jump (e.g. right after the mouse is captured): skip it instead of spinning
     if (Math.abs(dx) > 600 || Math.abs(dy) > 600) return;
     Input.lookX += dx; Input.lookY += dy;
   }
 });
-canvas.addEventListener('mousedown', e => {
+// Clicks anywhere on the game view shoot (left) or super charge (right), and also (re)capture the mouse.
+// They always fire: if the browser won't capture the mouse, players can still shoot.
+window.addEventListener('mousedown', e => {
   Sound.init();
-  // a click that captures the mouse doesn't also fire
-  if (needsMouse()) { lockPointer(); return; }
+  const inGame = G.view === 'fps' && !G.attract && !!G.human && !screen && document.body.classList.contains('playing');
+  if (!inGame || e.target.closest('button, input, select, a, .modal')) return;
+  if (!mouseLocked() && !lockFailed) lockPointer();
   if (e.button === 0) Input.lmb = true;
   if (e.button === 2) Input.rmb = true;
 });
@@ -906,6 +922,8 @@ function updateHud() {
   updateAmmoHud(h);
   setStyle('ab-dash', '--p', (1 - h.dashCd / (CFG.DASH_CD * (h.power.haste > 0 ? 0.55 : 1))).toFixed(3));
   $('ab-dash').classList.toggle('ready', h.dashCd <= 0);
+  document.body.classList.toggle('burning', h.alive && h.burnT > 0);   // INFERNO self-burn: orange vignette while slowed
+  setText('cd-dash', h.dashCd > 0.05 ? h.dashCd.toFixed(1) + 's' : '');
   setStyle('ab-jump', '--p', h.z > 0 ? (1 - Math.min(1, h.z / 105)).toFixed(3) : '1');
   $('ab-jump').classList.toggle('ready', h.z <= 0);
   updatePowerChips(h);
@@ -925,7 +943,7 @@ function updateAmmoHud(h) {
     // the VOID knife has no normal slashes: show the VOID SLASH reload instead
     // the VOID KATANA's ammo is its slash charges
     const S = SKINS.void.slash, ammo = h.slashAmmo == null ? S.charges : h.slashAmmo, reloading = h.slashReloadT > 0;
-    const f = reloading ? clamp(1 - h.slashReloadT / S.reload, 0, 1) : ammo / S.charges;
+    const f = reloading ? clamp(1 - h.slashReloadT / (h.slashReloadMax || S.reload), 0, 1) : ammo / S.charges;
     setText('ammo-now', String(ammo)); setText('ammo-max', `/ ${S.charges} · PRESS ${keyLabel(settings.binds.charge)}`);
     setStyle('heat-fill', 'width', (f * 100) + '%');
     setText('heat-state', reloading ? `RELOADING ${h.slashReloadT.toFixed(1)}s` : h.superCd > 0 ? 'SLASHING' : 'READY');
@@ -950,7 +968,9 @@ function updateAmmoHud(h) {
   // super charge ability: fills while charging, then refills over the cooldown
   const cp = h.charging ? h.charge : clamp(1 - h.superCd / (h.superMax || CFG.SUPER_CD), 0, 1);
   const ab = voidAbility(h);
-  setText('ab-charge-name', ab === 'slash' ? 'VOID SLASH' : ab === 'gravity' ? 'GRAVITY CRUSH' : 'SUPER CHARGE');
+  const inferno = !ab && h.weapon === 'minigun' && h.slot !== 'knife';
+  setText('ab-charge-name', ab === 'slash' ? 'VOID SLASH' : ab === 'gravity' ? 'GRAVITY CRUSH' : inferno ? 'INFERNO ×5' : 'SUPER CHARGE');
+  $('ab-charge').classList.toggle('inferno', inferno);
   $('ab-charge').classList.toggle('void', !!ab);
   // pinned by an enemy's GRAVITY CRUSH
   const pinned = h.alive && h.pinT > 0;
@@ -960,6 +980,9 @@ function updateAmmoHud(h) {
   setStyle('ab-charge', '--p', cp.toFixed(3));
   $('ab-charge').classList.toggle('ready', h.superCd <= 0 && !h.charging);
   $('ab-charge').classList.toggle('charging', h.charging);
+  // cooldown countdown on the ability box (for the VOID KATANA, its reload once the slashes run out)
+  const cdLeft = ab === 'slash' && h.slashReloadT > 0 ? Math.max(h.slashReloadT, h.superCd) : h.superCd;
+  setText('cd-charge', !h.charging && cdLeft > 0.05 ? cdLeft.toFixed(1) + 's' : '');
 }
 
 function updatePowerChips(h) {
@@ -1073,6 +1096,7 @@ G.on('voidflash', kind => {
   clearTimeout(voidBwTimer); voidBwTimer = setTimeout(() => gl.classList.remove('void-bw'), 1300);
 });
 let voidBwTimer = null;
+G.on('burned', () => toast('BURNED BY YOUR OWN FIRE · SLOWED FOR 5s'));
 G.on('perf', what => { if (what === 'bloom-off') toast('GLOW TURNED OFF FOR SMOOTHER PLAY · SETTINGS TO TURN IT BACK ON'); });
 G.on('power', t => { announce(POWERS[t].label, 'VEST · AMMO · SUPER CHARGE RESTORED', POWERS[t].color, 1); });
 G.on('hurt', () => {
@@ -1097,6 +1121,12 @@ G.on('go', () => {
   $('cd-num').textContent = 'ENGAGE'; $('cd-sub').textContent = G.cfg.mode === 'zone' ? 'CAPTURE THE ZONE' : 'TAG THEM ALL';
   popCount(); Sound.sfx.beep(true); Sound.speak('engage');
   setTimeout(() => $('countdown').classList.add('hidden'), 800);
+  // tell players when the bots scaled up to match a strong loadout, and when online VOID cooldowns are longer
+  setTimeout(() => {
+    if (G.attract || G.state !== 'playing') return;
+    if (G.botTier > 0 && G.players.some(p => p.isBot)) announce('BOTS POWERED UP', BOT_BOOST[G.botTier].label, '#ff2d6f', 3, 'bots powered up');
+    if (voidCdMult() > 1 && G.players.some(p => !p.isBot && p.skins && SKIN_SLOTS.some(w => p.skins[w] === 'void'))) toast(`ONLINE MATCH · VOID COOLDOWNS ×${VOID_ONLINE_CD}`);
+  }, 1300);
 });
 G.on('frame', () => { if (screen !== 'menu') updateHud(); });
 
@@ -1145,6 +1175,8 @@ G.on('over', result => {
   recordMatch(result);
   const tagsNow = summarize(History.all()).tags, need = WEAPONS.crystal.unlockTags;
   if (tagsBefore < need && tagsNow >= need) setTimeout(() => { toast('NEW WEAPON UNLOCKED · PRISM CRYSTAL RIFLE'); Sound.sfx.streak(); }, 2200);
+  const needGun = WEAPONS.minigun.unlockTags;
+  if (tagsBefore < needGun && tagsNow >= needGun) setTimeout(() => { toast('NEW WEAPON UNLOCKED · INFERNO MINIGUN'); Sound.sfx.streak(); }, 6200);
   const needSkin = SKINS.void.unlockTags;
   if (tagsBefore < needSkin && tagsNow >= needSkin) setTimeout(() => { toast('VOID SKINS UNLOCKED · PICK THEM ON THE SETUP SCREEN'); Sound.sfx.streak(); }, 4200);
   if (Net.role) Net.endMatch();

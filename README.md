@@ -146,10 +146,16 @@ You carry a **gun** (`1`) and a **knife** (`3`, or `2`). The ammo panel at the b
 | **VK-47 rifle** (cartoon AK-47) | 24 | 2.0 s | 6–7 shots/s | 25 |
 | **P9 pistol** | 24 | 1.2 s | 5–6 shots/s | 25 |
 | **PRISM crystal rifle** (unlocks at 40 tags) | 50 | 2.4 s | a 5-shot burst per click, about 3 bursts/s | 20 per shot |
+| **INFERNO minigun** (unlocks at 750 tags) | 120 | 3.2 s | a 10-shot burst per click, about 2 bursts/s | 12 per shot |
 | **Knife** | unlimited | 0.5 s between slashes | 2 slashes/s | 50 |
 
 - **Same rules in every mode:** guns work the same in Arena Tag, Lone Wolf, Bot Rush and online. **Headshots do double damage** everywhere, so a VK-47 or P9 headshot does 50. Super charge splash and crystal pickups apply in every mode too. Aimbots in Lone Wolf and Bot Rush still hold 3 shots and reload in 4 s.
 - **PRISM crystal rifle:** a bigger "Crystal Fury" style gun: a dark purple-black frame overgrown with purple and blue crystal shards, with a spiky cluster on top, a glowing diamond on each side, shards along the barrel, a crystal magazine, a crystal fin for a stock and a crystal spear tip. Each click fires a quick burst of 5 shots (each strays a little). It's locked until you've tagged 40 times in total, in any mode, which is also when you reach the Operative rank. The setup screen shows your progress, and you get a notice when you unlock it.
+- **INFERNO minigun:** a fire-themed six-barrel minigun with a black-and-red housing painted with flames, a carry handle, a big ammo drum, and a front handle. You hold it with **both hands**. Its shots burn orange and trail embers. While you fire, the barrels spin up, glow red-hot and spit fire from the muzzle. It's locked until you've tagged **750** times in total.
+  - **Heavy:** you move at **75%** speed while it's out (not while you hold the knife).
+  - **Super charge, INFERNO ×5:** fires **5 fire super charges at once** from the barrels, in a narrow fan. Each one **ricochets off every wall** (up to 14 bounces, far past normal range) until it hits a player or bot, for 60% of normal super charge damage. A fire blast bursts from the muzzle and every bounce flares.
+  - **The catch:** after a bounce, a ricochet can come back and **hit you**. That does no damage, but you're **burned for 5 s** and move at half of your minigun speed (37.5% of normal). Flames rise off you, the screen glows orange, and you see **BURNED · SLOWED**.
+  - Bots don't use it. When a player has one, bots go to the strongest tier, the same as for VOID weapons (see below). The numbers are `WEAPONS.minigun` at the top of `js/game.js`.
 - **Thicker lasers for players:** real players' shots (yours and other people's online) are drawn thicker and hit a wider area: 8 px (about 20 cm) extra around the body and 4 px extra around the head. Bots don't get this, since they already aim for you. It's `PLAYER_BEAM_R` in `CFG` at the top of `js/game.js`.
 - **Reloading:** guns reload automatically when empty, or press `R`. Your gun keeps reloading while you hold the knife.
 - **Knife:** a short-range slash in front of you. You move 15% faster with it out, and it doesn't show you on the enemy radar.
@@ -175,6 +181,18 @@ When any VOID move goes off, the whole 3D view flashes inverted, then drains to 
 
 Bots carry a mix of guns: about 1 in 4 Arena Tag bots has the crystal rifle, with a 20-round magazine.
 
+### Bots scale with your loadout
+
+Bots get stronger based on what the real players in the match carry. The strongest loadout sets the level for every bot. A **BOTS POWERED UP** banner shows at the start when they're boosted.
+
+| Strongest loadout | Bots |
+| --- | --- |
+| Standard guns | normal |
+| PRISM crystal rifle | tighter aim, faster reactions and lock-ons, fire a little faster, aim at the head a bit more, 15% more HP |
+| Any **VOID** skin, or the **INFERNO minigun** | really strong: half the spread, much faster reactions and fire rate, rarely lose their lock, aim at the head far more, 60% more HP |
+
+**Online VOID cooldowns:** in an online match with 2 or more real players, every VOID cooldown is **3× longer** (the VK-47 void, Gravity Crush, and the katana's slash and reload). A toast says so at the start. The ability boxes on the HUD count down the seconds left on every cooldown (dash, super charge and VOID moves). The numbers are `BOT_BOOST` and `VOID_ONLINE_CD` in `js/game.js`.
+
 Pick your gun on the setup screen or in the online lobby. The guns and the knife are drawn cel-shaded with black outlines and a neon strip in your team colour. 
 
 ## First person
@@ -192,7 +210,7 @@ If your browser can't start WebGL, the game tells you how to turn on hardware ac
 
 ### If your cursor shows up in a match
 
-The game captures your mouse (pointer lock) so the crosshair can follow it. The browser releases it when you press `Esc`, and also when something else takes focus: a notification, a game or chat overlay, a touchpad gesture, or the Windows key. When that happens, the match pauses, or shows **CLICK TO AIM** if it can't capture the mouse. The camera never turns while the mouse is free, so your cursor and the crosshair can't drift apart. Click the game, or press any key, to capture the mouse again. That first click doesn't fire.
+The game captures your mouse (pointer lock) so the crosshair can follow it. The browser releases it when you press `Esc`, and also when something else takes focus: a notification, a game or chat overlay, a touchpad gesture, or the Windows key. When that happens, the match pauses, or shows **CLICK TO AIM** if it can't capture the mouse. The camera never turns while the mouse is free, so your cursor and the crosshair can't drift apart. Click the game, or press any key, to capture the mouse again. Clicks always shoot, even if the browser refuses to capture the mouse. In that case the cursor turns into a crosshair and you aim by moving the mouse over the game.
 
 ## Online play
 
