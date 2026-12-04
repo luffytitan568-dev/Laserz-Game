@@ -109,7 +109,7 @@ function initMenu() {
    the INFERNO minigun at 750. */
 const weaponUnlocked = w => !WEAPONS[w] || !WEAPONS[w].unlockTags || (career.tags || 0) >= WEAPONS[w].unlockTags;
 const crystalUnlocked = () => weaponUnlocked('crystal');
-const WEAPON_NOTES = { crystal: '50 rounds. Every click fires a burst of 5.', minigun: '120 rounds · 10 per click · 5 ricochet fire super charges · heavy (75% speed)' };
+const WEAPON_NOTES = { crystal: '50 rounds. Every click fires a burst of 5.', minigun: '120 rounds · 10 per click · 25 dmg · 5 ricochet fire super charges' };
 // the gun you actually carry: a locked gun falls back to the VK-47
 const myWeapon = () => !WEAPONS[setup.weapon] || !weaponUnlocked(setup.weapon) ? 'rifle' : setup.weapon;
 /* Weapon skins (VOID) unlock after 100 career tags; until then everything uses the standard look. */
