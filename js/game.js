@@ -58,11 +58,12 @@ const WEAPONS = {
   rifle:   { name: 'VK-47 RIFLE',  short: 'VK-47',    mag: 24, reload: 2.0, interval: 0.15, dmg: 25 },
   pistol:  { name: 'P9 PISTOL',    short: 'P9',       mag: 24, reload: 1.2, interval: 0.18, dmg: 25 },
   crystal: { name: 'PRISM CRYSTAL RIFLE', short: 'PRISM', mag: 50, reload: 2.4, interval: 0.34, dmg: 20, burst: 5, burstGap: 0.04, spread: 0.02, unlockTags: 40 },
-  // INFERNO minigun (unlocks at 750 tags): 10 bullets per click; it's heavy, so you move at `speed` x while it's out.
-  // Its super charge fires `superBeams` fire beams at once (`superFan` radians apart) that ricochet off everything
-  // until they hit someone, including you: hit yourself and you're burned (slowed to `burnSlow` x for `burnTime` s).
-  minigun: { name: 'INFERNO MINIGUN', short: 'INFERNO', mag: 120, reload: 3.2, interval: 0.5, dmg: 12, burst: 10, burstGap: 0.03, spread: 0.035, unlockTags: 750,
-    speed: 0.75, superBeams: 5, superFan: 0.12, superDmg: 0.6, burnSlow: 0.5, burnTime: 5 },
+  // INFERNO minigun (unlocks at 750 tags): 10 bullets per click, 25 damage each.
+  // Its super charge fires `superBeams` fire beams at once from the crosshair (fanning out `superFan` radians apart)
+  // that ricochet off walls, floor and ceiling up to `bounces` times until they hit someone, including you:
+  // hit yourself and you're burned (slowed to `burnSlow` x for `burnTime` s).
+  minigun: { name: 'INFERNO MINIGUN', short: 'INFERNO', mag: 120, reload: 3.2, interval: 0.5, dmg: 25, burst: 10, burstGap: 0.03, spread: 0.035, unlockTags: 750,
+    superBeams: 5, superFan: 0.03, superDmg: 1, bounces: 7, burnSlow: 0.5, burnTime: 5 },
 };
 const KNIFE = { name: 'KNIFE', dmg: 50, interval: 0.5, reach: 30, arc: 0.8, speed: 1.15 };
 
@@ -575,14 +576,15 @@ function hitPlayer3D(ox, oy, dx, dy, zs, k, p, thick = 0) {
   return best;
 }
 
-// opts: maxBounce / len override the bounce limit and range; hitSelf lets the beam hit its own shooter after a bounce
+// opts: maxBounce / len override the bounce limit and range; hitSelf lets the beam hit its own shooter after a bounce;
+// bounceFloor makes it bounce off the floor and ceiling too instead of stopping there
 function traceBeam(shooter, ox, oy, ang, pierce, rico, vert, opts = {}) {
   let dx = Math.cos(ang), dy = Math.sin(ang);
   let remaining = opts.len || CFG.BEAM_LEN, bounces = 0;
   const maxBounce = opts.maxBounce != null ? opts.maxBounce : rico ? 4 : 3;
   const segs = [], hits = [], hitSet = new Set(), bouncePts = [];
   const thick = shooter && !shooter.isBot ? CFG.PLAYER_BEAM_R : 0;   // real players shoot thicker lasers
-  const k = vert ? vert.k : 0;
+  let k = vert ? vert.k : 0;
   let zs = vert ? vert.z : 40;
   const seg = (ex, ey, t) => segs.push([ox, oy, ex, ey, zs, zs + k * t]);
   for (let iter = 0; iter < Math.max(8, maxBounce + 2); iter++) {
@@ -615,6 +617,13 @@ function traceBeam(shooter, ox, oy, ang, pierce, rico, vert, opts = {}) {
     }
     const ex = ox + dx * best, ey = oy + dy * best, ez = zs + k * best;
     seg(ex, ey, best);
+    if (floor && opts.bounceFloor && bounces < maxBounce) {
+      k = -k; ox = ex; oy = ey; zs = clamp(ez, 0.5, V3.CEIL - 0.5);
+      remaining -= best; bounces++;
+      bouncePts.push({ x: ex, y: ey, z: ez });
+      if (remaining < 10) break;
+      continue;
+    }
     if (bn && (bw.mirror || rico) && bounces < maxBounce) {
       if (bn.nx) dx = -dx; else dy = -dy;
       ox = ex + bn.nx * 0.6; oy = ey + bn.ny * 0.6; zs = ez;
@@ -652,11 +661,10 @@ function beamVert(p) {
 // opts.ricochet: an INFERNO super charge beam: flat, doesn't pierce, bounces until it hits someone (you included)
 function fireBeam(p, charged, chargeAmt, angOverride, opts = {}) {
   const ang = angOverride == null ? p.angle : angOverride;
-  let vert = beamVert(p);
-  if (opts.ricochet && vert) vert = { z: V3.GUN_Z + p.z, k: 0 };   // chest height, so it doesn't headshot every bounce
+  const vert = beamVert(p);   // INFERNO ricochets leave along your crosshair too, then bounce off anything
   // super charge bounces off every wall (like the Ricochet power-up), not only mirrors
   const res = opts.ricochet
-    ? traceBeam(p, p.x, p.y, ang, false, true, vert, { maxBounce: 14, len: 9000, hitSelf: true })
+    ? traceBeam(p, p.x, p.y, ang, false, true, vert, { maxBounce: WEAPONS.minigun.bounces, len: 6000, hitSelf: true, bounceFloor: true })
     : traceBeam(p, p.x, p.y, ang, charged, p.power.rico > 0 || charged, vert);
   // hit by your own INFERNO ricochet: no damage, but you're burned (slowed)
   res.hits = res.hits.filter(h => {
@@ -725,7 +733,7 @@ function beamFx(p, res, charged, chargeAmt) {
   const inferno = p.weapon === 'minigun' && p.slot !== 'knife';
   const color = inferno ? (charged ? '#ff5a1f' : '#ffb020') : p.color;   // INFERNO shots burn orange
   // real players' lasers look thicker too (they also hit a wider area, see traceBeam)
-  const width = (charged ? 4 + chargeAmt * 6 : 2.4) * (p.isBot ? 1 : 1.7) * (inferno && charged ? 0.5 : 1);   // five at once: thinner each
+  const width = (charged ? 4 + chargeAmt * 6 : 2.4) * (p.isBot ? 1 : 1.7) * (inferno && charged ? 0.6 : 1);   // five at once: thinner each
   if (inferno) {
     // embers trailing along the beam (lots on the super charges), and a burst of flame at every bounce
     for (const sg of res.segs) {
@@ -888,9 +896,8 @@ function movePlayer(p, dt, canAct) {
   p.dashCd = Math.max(0, p.dashCd - dt);
   const haste = p.power.haste > 0;
   p.burnT = Math.max(0, (p.burnT || 0) - dt);
-  const heavy = p.weapon === 'minigun' && p.slot !== 'knife';
   const speed = CFG.SPEED * (haste ? 1.4 : 1) * (p.charging ? 0.55 : 1) * (p.slot === 'knife' ? KNIFE.speed : 1)
-    * (heavy ? WEAPONS.minigun.speed : 1) * (p.burnT > 0 ? WEAPONS.minigun.burnSlow : 1);   // INFERNO: heavy, and burned if you hit yourself
+    * (p.burnT > 0 ? WEAPONS.minigun.burnSlow : 1);   // INFERNO: burned if your own ricochet hits you
   const airborne = p.z > 0;
   const phys = G.map.phys;
   if (p.falling) {
@@ -1057,7 +1064,8 @@ function updateWeapons(p, dt) {
       if (p.weapon === 'minigun' && p.slot !== 'knife') {
         // INFERNO: 5 fire beams at once out of the barrels, ricocheting until they hit someone
         const M = WEAPONS.minigun;
-        for (let i = 0; i < M.superBeams; i++) fireBeam(p, true, c, p.angle + (i - (M.superBeams - 1) / 2) * M.superFan, { ricochet: true });
+        const aim = p.ai ? botAimAngle(p) : p.angle;
+        for (let i = 0; i < M.superBeams; i++) fireBeam(p, true, c, aim + (i - (M.superBeams - 1) / 2) * M.superFan, { ricochet: true });
         infernoBlastFx(p);
       } else fireBeam(p, true, c, p.ai ? botAimAngle(p) : null);
       p.vx -= Math.cos(p.angle) * 260 * c; p.vy -= Math.sin(p.angle) * 260 * c;

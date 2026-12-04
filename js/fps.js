@@ -622,7 +622,7 @@ const FPS = (() => {
       m.armL.rotation.set(0, 0, Math.sin(m.phase) * 0.5 * Math.min(1, Math.hypot(p.vx || 0, p.vy || 0) / CFG.SPEED));
       return;
     }
-    if (m.gunFx) animateMinigun(m.gunFx, m.heatState, p.recoil > 0.3, p.recoil, p.charging ? p.charge : 0, dt, G.time);
+    if (m.gunFx) animateMinigun(m.gunFx, m.heatState, p.recoil > 0.3, p.recoil, p.charging ? Math.max(0.02, p.charge) : 0, dt, G.time);
     m.armR.rotation.set(0, AIM_POSE.r[1], AIM_POSE.r[0] + kick);
     m.armL.rotation.set(0, AIM_POSE.l[1], AIM_POSE.l[0] + kick);
   }
@@ -661,7 +661,7 @@ const FPS = (() => {
       m.halo.visible = headGlow;
       m.gunGlow.color.copy(p.charging ? col('#ffffff') : col(p.color));
       m.shield.visible = p.overshield > 0;
-      m.orb.visible = p.charging;
+      m.orb.visible = p.charging && !m.gunFx;   // a minigun shows 5 orbs at its barrels instead
       if (p.charging) m.orb.scale.setScalar(0.4 + p.charge * 1.3);
     }
   }
@@ -906,7 +906,14 @@ const FPS = (() => {
     gunPart(g, box(0.3, 0.5, 9), glow, -2.36, -1.6, 0, 0, 0);
     muzzle.position.set(0, 0.4, -28.4);
     g.add(muzzle);
-    return { group: g, muzzle, glow, spin, heat, flames, flameMats, embers };
+    // super charge: five charge orbs swell at the barrel tips, one for each fire beam
+    const orbMat = new THREE.MeshBasicMaterial({ color: 0xfff1c4 });
+    const chargeOrbs = [0, 1, 2, 3, 4].map(i => {
+      const a = i / 5 * Math.PI * 2 + Math.PI / 2, o = new THREE.Mesh(new THREE.SphereGeometry(1.5, 12, 8), orbMat);
+      o.position.set(Math.cos(a) * 3.4, 0.4 + Math.sin(a) * 3.4, -28); o.visible = false; g.add(o);
+      return o;
+    });
+    return { group: g, muzzle, glow, spin, heat, flames, flameMats, embers, chargeOrbs, orbMat };
   }
   // spin the barrels, heat them up, flare the muzzle fire and drift the embers. heatState is { spin, heat } kept per gun.
   function animateMinigun(m, st, firing, recoil, charge, dt, t) {
@@ -914,6 +921,11 @@ const FPS = (() => {
     st.spin += ((firing ? 30 : charge > 0 ? 8 + charge * 22 : 0) - st.spin) * Math.min(1, dt * (firing ? 6 : 1.6));
     st.heat = clamp(st.heat + (firing ? dt * 0.45 : -dt * 0.3) + (charge > 0 ? dt * 0.3 : 0), 0, 1);
     m.spin.rotation.z += st.spin * dt;
+    m.chargeOrbs.forEach((o, i) => {
+      o.visible = charge > 0;
+      if (charge > 0) o.scale.setScalar((0.5 + charge * 0.8) * (1 + 0.12 * Math.sin(t * 24 + i * 1.3)));
+    });
+    m.orbMat.color.setRGB(1, 0.95 - charge * 0.35, 0.75 - charge * 0.6);   // white-hot to orange as it charges
     m.heat.opacity = Math.max(st.heat * 0.9, charge * 0.9);
     const flare = Math.max(recoil > 0.35 ? recoil : 0, charge * 0.7);
     m.flames.visible = flare > 0.05;
@@ -1080,12 +1092,12 @@ const FPS = (() => {
     // INFERNO: barrels spin up while you fire (and while charging), glow red-hot, and the muzzle spits fire
     if (activeWeapon === 'minigun') {
       const mg = viewModels.minigun;
-      animateMinigun(mg, mg.heatState, Input.lmb && h.ammo > 0 && !(h.reloadT > 0) || h.recoil > 0.5, h.recoil, h.charging ? h.charge : 0, dt, G.time);
+      animateMinigun(mg, mg.heatState, Input.lmb && h.ammo > 0 && !(h.reloadT > 0) || h.recoil > 0.5, h.recoil, h.charging ? Math.max(0.02, h.charge) : 0, dt, G.time);
     }
     let c = col(h.color);
     if (h.reloadT > 0 && !activeWeapon.endsWith('knife')) c = col('#ffb627');
     gunGlow.color.copy(c);
-    gunOrb.visible = h.charging || h.recoil > 0.6;
+    gunOrb.visible = (h.charging || h.recoil > 0.6) && !(activeWeapon === 'minigun' && h.charging);   // the minigun charges 5 orbs
     gunOrb.scale.setScalar(h.charging ? 0.6 + h.charge * 1.8 : 1.4 * h.recoil);
     gun.visible = h.alive;
   }
